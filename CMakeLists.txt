@@ -1,7 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
 
-# NOTE: update EXECUTABLE_NAME in .github/workflows/cmake.yml when changing executable name in this file
-# for now, the project name is used as the executable name
 set(MAIN_PROJECT_NAME "oop")
 set(MAIN_EXECUTABLE_NAME "${MAIN_PROJECT_NAME}_main")
 set(MAIN_LIBRARY_NAME "${MAIN_PROJECT_NAME}")
@@ -71,6 +69,9 @@ target_sources(${MAIN_LIBRARY_NAME}
     PRIVATE
         src/Example.cpp
         src/internal/Detail.cpp
+        src/Senzor.cpp
+        src/SenzorTemperatura.cpp
+        src/SenzorUmiditate.cpp
 )
 
 # NOTE: Add all defined targets (e.g. executables, libraries, etc. )
