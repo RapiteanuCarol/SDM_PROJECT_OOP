@@ -72,6 +72,8 @@ target_sources(${MAIN_LIBRARY_NAME}
         src/Senzor.cpp
         src/SenzorTemperatura.cpp
         src/SenzorUmiditate.cpp
+        src/SenzorIMU.cpp
+        src/SenzorPresiuneSonora.cpp
 )
 
 # NOTE: Add all defined targets (e.g. executables, libraries, etc. )
