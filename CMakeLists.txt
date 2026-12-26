@@ -76,6 +76,8 @@ target_sources(${MAIN_LIBRARY_NAME}
         src/SenzorPresiuneSonora.cpp
         src/ModulGPS.cpp
         src/ModulRTC.cpp
+        src/SenzorIluminat.cpp
+        src/SenzorUV.cpp
 )
 
 # NOTE: Add all defined targets (e.g. executables, libraries, etc. )

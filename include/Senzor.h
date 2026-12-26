@@ -23,10 +23,13 @@ public:
 
     int getId() const;
     std::string getNume() const;
+    std::string getUnitateMasura() const;
     double getValoareCurenta() const;
+    double getPragCritic() const;
     int getTimpRaspunsMs() const;
     bool getEsteActiv() const;
     void setActiv(bool status);
+    void setPragCritic(double pragNou);
 
     virtual void actualizeazaValoare(double valoareNoua) = 0;
     virtual bool esteInStareCritica() const = 0;

@@ -39,8 +39,6 @@ bool SenzorIMU::esteInStareCritica() const {
     if (!esteActiv) {
         return false;
     }
-    // Stare critica daca vibratiile depasesc pragul, se franeaza brusc (<= -0.55g)
-    // sau se abordeaza un viraj agresiv (>= 45 grade/s)
     return (valoareCurenta >= pragCritic) ||
            (acceleratieLongitudinala <= -0.55) ||
            (vitezaUnghiulara >= 45.0);

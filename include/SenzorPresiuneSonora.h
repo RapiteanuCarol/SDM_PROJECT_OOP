@@ -9,7 +9,6 @@ private:
     double frecventaDominantaHz; // Frecventa principala extrasa prin FFT pe ESP32
 
 public:
-    // Timp de raspuns implicit: 20 ms (achizitie rapida pentru analiza spectrala)
     SenzorPresiuneSonora(int id_, const std::string& nume_, double pragCriticDb_, int timpRaspunsMs_ = 20);
     SenzorPresiuneSonora(const SenzorPresiuneSonora& other);
     SenzorPresiuneSonora& operator=(const SenzorPresiuneSonora& other);

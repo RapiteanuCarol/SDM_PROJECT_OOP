@@ -1,7 +1,10 @@
 #include "SenzorUmiditate.h"
 #include <cmath>
 
-SenzorUmiditate::SenzorUmiditate(int id_, const std::string& nume_, double pragCritic_, int timpRaspunsMs_)
+SenzorUmiditate::SenzorUmiditate(int id_,
+                                 const std::string& nume_,
+                                 double pragCritic_,
+                                 int timpRaspunsMs_)
     : Senzor(id_, nume_, "%", pragCritic_, timpRaspunsMs_) {}
 
 SenzorUmiditate::SenzorUmiditate(const SenzorUmiditate& other)
@@ -19,6 +22,17 @@ SenzorUmiditate::~SenzorUmiditate() {
 }
 
 void SenzorUmiditate::actualizeazaValoare(double valoareNoua) {
+    if (!esteActiv || !std::isfinite(valoareNoua)) {
+        return;
+    }
+
+    if (valoareNoua < UMIDITATE_MIN) {
+        valoareNoua = UMIDITATE_MIN;
+    }
+    if (valoareNoua > UMIDITATE_MAX) {
+        valoareNoua = UMIDITATE_MAX;
+    }
+
     valoareCurenta = valoareNoua;
 }
 
@@ -34,13 +48,25 @@ std::string SenzorUmiditate::genereazaMesajVocal() const {
         return "Umiditatea din habitaclu este in parametri normali.";
     }
 
+    const int umidInt = static_cast<int>(std::round(valoareCurenta));
     return "ATENTIE VOCAL: Umiditatea din habitaclu a ajuns la " +
-           std::to_string(static_cast<int>(valoareCurenta)) +
+           std::to_string(umidInt) +
            "%. Conditiile din habitaclu necesita ajustarea climatizarii.";
 }
 
 double SenzorUmiditate::calculeazaPunctDeRoua(double tempCelsius, double umiditateProcent) {
-    const double umiditateSigura = (umiditateProcent < 1.0) ? 1.0 : umiditateProcent;
+    if (!std::isfinite(tempCelsius) || !std::isfinite(umiditateProcent) || tempCelsius <= -243.0) {
+        return 0.0;
+    }
+
+    double umiditateSigura = umiditateProcent;
+    if (umiditateSigura < 0.1) {
+        umiditateSigura = 0.1;
+    }
+    if (umiditateSigura > 100.0) {
+        umiditateSigura = 100.0;
+    }
+
     const double a = 17.625;
     const double b = 243.04;
     const double alfa = ((a * tempCelsius) / (b + tempCelsius)) + std::log(umiditateSigura / 100.0);
@@ -51,13 +77,14 @@ double SenzorUmiditate::getPunctDeRouaCurent(const SenzorTemperatura& senzorTemp
     return calculeazaPunctDeRoua(senzorTemp.getValoareCurenta(), valoareCurenta);
 }
 
-bool SenzorUmiditate::areRiscDeCondens(const SenzorTemperatura& senzorTemp) const {
+bool SenzorUmiditate::areRiscDeCondens(const SenzorTemperatura& senzorTemp,
+                                       double margineCelsius) const {
     if (!esteActiv || !senzorTemp.getEsteActiv()) {
         return false;
     }
     const double tempCurenta = senzorTemp.getValoareCurenta();
     const double punctRoua = getPunctDeRouaCurent(senzorTemp);
-    return (tempCurenta - punctRoua) <= 3.0;
+    return (tempCurenta - punctRoua) <= margineCelsius;
 }
 
 std::string SenzorUmiditate::genereazaSfatMicroclimat(const SenzorTemperatura& senzorTemp) const {

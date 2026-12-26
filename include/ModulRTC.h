@@ -11,8 +11,7 @@ private:
     double vibratieReferintaInitiala;
 
 public:
-    // Timp de raspuns implicit: 1000 ms (actualizare ceas la 1 Hz pe I2C)
-    // valoareCurenta = zile trecute de la ultima revizie; pragCritic = 365 zile
+  
     ModulRTC(int id_, const std::string& nume_, double pragZileRevizie_ = 365.0,
              double vibratieReferinta_ = 0.08, int timpRaspunsMs_ = 1000);
     ModulRTC(const ModulRTC& other);
@@ -30,7 +29,6 @@ public:
     std::string genereazaTimestamp() const;
     double getVibratieReferintaInitiala() const;
 
-    // Fuziune temporala: RTC (timp scurs) + IMU (vibratii curente vs. referinta initiala) -> Uzura progresiva
     std::string analizeazaImbatranireComponente(const SenzorIMU& imu) const;
 };
 
