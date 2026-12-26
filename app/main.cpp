@@ -8,6 +8,9 @@
 #include "ModulRTC.h"
 #include "SenzorIluminat.h"
 #include "SenzorUV.h"
+#include "SenzorAQI.h"
+#include "MemorieSD.h"
+#include "WeatherAPI.h"
 
 int main() {
     auto* tempHabitaclu = new SenzorTemperatura(1, "Temperatura Habitaclu", 35.0);
@@ -18,6 +21,7 @@ int main() {
     auto* rtc = new ModulRTC(6, "Modul RTC", 365.0, 0.08);
     auto* iluminat = new SenzorIluminat(7, "Iluminat Bord", 80.0, 300.0, 3);
     auto* senzorUV = new SenzorUV(8, "Senzor UV (LTR390)", 6.0);
+    auto* senzorAQI = new SenzorAQI(9, "Calitate Aer (BME680)", 151.0);
 
     tempHabitaclu->actualizeazaValoare(20.0);
     umidHabitaclu->actualizeazaValoare(85.0);
@@ -27,10 +31,11 @@ int main() {
     rtc->actualizeazaTimpSiUzura("2026-12-03", "10:39:00", 240.0);
     iluminat->actualizeazaValoare(450.0);
     senzorUV->actualizeazaDateUV(2875); // la Gain 18x, 18-bit (575 counts/UVI) -> 5.0 UVI
+    senzorAQI->actualizeazaDateComplete(72.0, 2, 1004.5, 115000.0, 620.0, 0.8);
 
     std::cout << "=== STARE CURENTA SENZORI (POLIMORFISM) ===\n";
     std::vector<Senzor*> senzori = {
-        tempHabitaclu, umidHabitaclu, imu, micFFT, gps, rtc, iluminat, senzorUV
+        tempHabitaclu, umidHabitaclu, imu, micFFT, gps, rtc, iluminat, senzorUV, senzorAQI
     };
     for (const Senzor* s : senzori) {
         s->afiseazaStare();
@@ -117,6 +122,61 @@ int main() {
     std::cout << "   " << senzorUV->analizeazaFuziuneSolara(*iluminat, *tempHabitaclu) << "\n";
     std::cout << "   " << senzorUV->genereazaMesajVocal() << "\n";
 
+    std::cout << "\n=== TESTARE SENZOR AQI (PIMORONI BME680) ===\n";
+    std::cout << "1. Categorie initiala (72 IAQ -> Bun): " << senzorAQI->getCategorieIAQ()
+              << " | Altitudine estimata: " << senzorAQI->calculeazaAltitudineEstimata() << " m\n";
+
+    // Scenariul A: IAQ mare (220), dar accuracy = 0 (stabilizare) -> NU declanseaza alarma falsa
+    senzorAQI->actualizeazaDateComplete(220.0, 0, 1004.0, 45000.0, 950.0, 1.2);
+    std::cout << "2. La IAQ 220 cu accuracy 0 -> critica (asteptat NU): "
+              << (senzorAQI->esteInStareCritica() ? "DA" : "NU")
+              << " | " << senzorAQI->genereazaMesajVocal() << "\n";
+
+    // Scenariul B: calibrat (accuracy 3) + scadere presiune (-2.0 hPa)
+    senzorAQI->actualizeazaDateComplete(220.0, 3, 1002.0, 18000.0, 1450.0, 3.8);
+    std::cout << "3. La IAQ 220 cu accuracy 3 -> critica (asteptat DA): "
+              << (senzorAQI->esteInStareCritica() ? "DA" : "NU")
+              << " | " << senzorAQI->genereazaMesajVocal() << "\n";
+    std::cout << "4. Variatie presiune: " << senzorAQI->getVariatiePresiuneHpa()
+              << " hPa | Scadere brusca (asteptat DA): "
+              << (senzorAQI->esteScadereBruscaPresiune() ? "DA" : "NU") << "\n";
+
+    std::cout << "\n=== TESTARE WEATHER API (INTEGRARE METEO & CALIBRARE P0) ===\n";
+    WeatherAPI meteo("Bucuresti", 44.4268, 26.1025);
+
+    // Scenariul 1: parsare raspuns valid (aer curat afara, P0 = 1011.0 hPa, senin, UV extern = 7.0)
+    const bool okParse = meteo.parseazaRaspunsSimplificat(
+        "temp=22.0;hum=45;p0=1011.0;wind=12;uv=7.0;aqi=42;cond=SENIN");
+    std::cout << "1. Parse valid (asteptat DA): " << (okParse ? "DA" : "NU") << "\n";
+    meteo.afiseazaStare();
+    std::cout << "   Altitudine calibrata cu P0 meteo: "
+              << meteo.calculeazaAltitudineCalibrata(*senzorAQI) << " m\n";
+    std::cout << "   Diferenta T_int - T_ext: "
+              << meteo.calculeazaDiferentaTemperatura(*tempHabitaclu) << " C\n";
+    std::cout << "   Recomandare aerisire (IAQ intern 220 vs extern 42, asteptat DA): "
+              << (meteo.recomandaAerisire(*senzorAQI) ? "DA" : "NU") << "\n";
+    std::cout << "   " << meteo.recomandaVentilatie(*senzorAQI) << "\n";
+
+    // Scenariul 2: validare UV (prognoza 7.0 vs geam inchis 0.6)
+    senzorUV->actualizeazaValoare(0.6);
+    std::cout << "2. " << meteo.valideazaUVCuExterior(*senzorUV) << "\n";
+
+    // Scenariul 3: aer exterior poluat (190 AQI) + risc de polei (1.5 C, CEATA)
+    meteo.actualizeazaDateMeteo(1.5, 90.0, 1018.0, 8.0, 0.5, 190.0, WeatherAPI::StareMeteo::CEATA, 60);
+    std::cout << "3. Risc polei (asteptat DA): " << (meteo.esteRiscPolei() ? "DA" : "NU") << "\n";
+    std::cout << "   " << meteo.recomandaVentilatie(*senzorAQI) << "\n";
+    std::cout << "   " << meteo.genereazaAvertizareMeteo(*tempHabitaclu, *umidHabitaclu, *senzorAQI) << "\n";
+
+    // Scenariul 4: cache expirat (vechime 2000 s > 1800 s) -> fallback pe 1013.25 hPa
+    meteo.actualizeazaVechimeDate(2000);
+    std::cout << "4. Cache expirat -> P0 referinta (asteptat 1013.25): "
+              << meteo.getPresiuneReferintaHpa() << " hPa\n";
+
+    // Scenariul 5: raspuns invalid -> nu corupe datele anterioare
+    const bool badParse = meteo.parseazaRaspunsSimplificat("temp=999;hum=abc");
+    std::cout << "5. Parse invalid (asteptat NU): " << (badParse ? "DA" : "NU")
+              << " | Motiv: " << meteo.getUltimaEroare() << "\n";
+
     std::cout << "\n=== TESTARE FUZIUNE DINAMICA & STARE ===\n";
 
     // Scenariul 1: Franare brusca reala (viteza scade de la 65 la 45 km/h + deceleratie -0.65g)
@@ -133,8 +193,37 @@ int main() {
     gps->actualizeazaDateGPS(55.0, 44.4290, 26.1045);
     imu->actualizeazaDateComplete(0.34, -0.05, 5.0);
     std::cout << "3. GPS + IMU (Uzura):   " << gps->analizeazaFuziuneDinamica(*imu) << "\n";
-    std::cout << "4. RTC + IMU (Istoric): " << rtc->analizeazaImbatranireComponente(*imu) << "\n\n";
+    std::cout << "4. RTC + IMU (Istoric): " << rtc->analizeazaImbatranireComponente(*imu) << "\n";
 
+    std::cout << "\n=== TESTARE MEMORIE SD (CARD SPI / FAT32) ===\n";
+    // Limita mica de fisier (600 B) doar pentru demonstrarea rotatiei LOG_0001.CSV -> LOG_0002.CSV
+    MemorieSD cardSD("LOG", 5, 600ULL, MemorieSD::CAPACITATE_MAX_FAT32_BYTES, true);
+
+    std::cout << "1. Snapshot 1 scris: " << (cardSD.inregistreazaSnapshotCSV(*rtc, senzori) ? "DA" : "NU")
+              << " | Ramase in buffer (asteptat 4): " << cardSD.getDimensiuneBuffer() << "\n";
+
+    // Al doilea snapshot umple fisierul de 600 B si declanseaza rotatia automata
+    rtc->actualizeazaTimpSiUzura("2026-12-03", "10:39:03", 240.0);
+    std::cout << "2. Snapshot 2 scris: " << (cardSD.inregistreazaSnapshotCSV(*rtc, senzori) ? "DA" : "NU")
+              << " | Fisier activ: " << cardSD.getNumeFisierCurent()
+              << " (index " << cardSD.getIndexFisier() << ")\n";
+
+    std::cout << "3. Safe shutdown (flush + demontare): "
+              << (cardSD.pregatesteSafeShutdown() ? "DA" : "NU") << "\n";
+    cardSD.afiseazaStare();
+
+    std::cout << "4. Scriere dupa demontare (asteptat NU): "
+              << (cardSD.inregistreazaSnapshotCSV(*rtc, senzori) ? "DA" : "NU")
+              << " | Motiv: " << cardSD.getUltimaEroare() << "\n";
+
+    // Test simulat de card plin (120 B, fara scriere pe disc)
+    MemorieSD cardPlin("TST", 2, 1024ULL, 120ULL, false);
+    std::cout << "5. Test card plin (asteptat NU): "
+              << (cardPlin.inregistreazaSnapshotCSV(*rtc, senzori) ? "DA" : "NU")
+              << " | Motiv: " << cardPlin.getUltimaEroare() << "\n";
+    cardPlin.pregatesteSafeShutdown();
+
+    std::cout << "\n";
     for (Senzor* s : senzori) {
         delete s;
     }

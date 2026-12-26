@@ -78,6 +78,9 @@ target_sources(${MAIN_LIBRARY_NAME}
         src/ModulRTC.cpp
         src/SenzorIluminat.cpp
         src/SenzorUV.cpp
+        src/SenzorAQI.cpp
+        src/MemorieSD.cpp
+        src/WeatherAPI.cpp
 )
 
 # NOTE: Add all defined targets (e.g. executables, libraries, etc. )
