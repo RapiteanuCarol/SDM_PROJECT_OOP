@@ -2,6 +2,7 @@
 #define UNITATE_CENTRALA_H
 
 #include "BufferCircular.h"
+#include "DesignPatterns.h"
 #include "MemorieSD.h"
 #include "ModulGPS.h"
 #include "ModulRTC.h"
@@ -17,24 +18,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <ostream>
+#include <memory>
 #include <string>
 #include <vector>
 
 class UnitateCentrala {
 public:
-    enum class PrioritateAlerta {
-        INFO = 0,
-        LOW = 1,     // confort, faruri/tunel, mentenanta RTC+IMU
-        MEDIUM = 2,  // risc condens, poluare moderata, uzura suspensie, UV/efect de sera, zgomot FFT
-        HIGH = 3     // siguranta critica: polei, furtuna/ceata, franare brusca, IAQ sever/extrem
-    };
-
-    struct Alerta {
-        PrioritateAlerta prioritate;
-        std::string sursa;
-        std::string mesaj;
-    };
+    using PrioritateAlerta = ::PrioritateAlerta;
+    using Alerta = ::Alerta;
 
     static constexpr double COOLDOWN_TTS_DEFAULT_SEC = 10.0;
     static constexpr std::size_t MAX_ISTORIC_ALERTE = 10;
@@ -67,18 +58,22 @@ private:
     std::string ultimulMesajTTS;
     std::vector<Alerta> alerteActive;
 
-    // Al doilea & al treilea container STL (deque via BufferCircular + map)
+    // Containere STL suplimentare (deque via BufferCircular + map)
     BufferCircular<Alerta> istoricAlerteTTS;
     std::map<std::string, int> statisticiAlertePeSursa;
+
+    // Design Patterns: Strategy (detinut prin unique_ptr) & Observer (ne-detinator)
+    std::unique_ptr<IStrategiePrioritizare> strategiePrioritizare;
+    std::vector<IObservatorAlerta*> observatori;
 
     int totalMesajeTTSEmise;
     int totalAlerteSuprimateCooldown;
 
     static std::uint8_t calculeazaChecksumXOR(const std::string& corp);
     void actualizeazaListaSenzori();
+    void notificaObservatori(const Alerta& alerta, double timpSec) const;
 
 public:
-    // Constructori supraincarcati (evita obiecte temporare la apelul implicit)
     explicit UnitateCentrala(const std::string& numeSistem_ = "SDM Auto Assistant",
                              double cooldownTTSSec_ = COOLDOWN_TTS_DEFAULT_SEC);
     UnitateCentrala(const std::string& numeSistem_,
@@ -99,10 +94,18 @@ public:
                            SenzorUV* uv_,
                            SenzorAQI* aqi_);
 
-    // Evalueaza toate subsistemele si returneaza alertele sortate descrescator (lambda)
+    // Management Strategy si Observer
+    void setStrategiePrioritizare(std::unique_ptr<IStrategiePrioritizare> strategieNoua);
+    std::string getNumeStrategiePrioritizare() const;
+    void adaugaObservator(IObservatorAlerta* obs);
+    void eliminaObservator(IObservatorAlerta* obs);
+    std::size_t getNumarObservatori() const noexcept;
+    void reseteazaCooldownTTS() noexcept;
+
+    // Evalueaza toate subsistemele si sorteaza alertele conform strategiei active
     std::vector<Alerta> evalueazaAlerte() const;
 
-    // Ruleaza un ciclu complet: evaluare alerte, decizie TTS (cooldown/preemptiune) si logare SD
+    // Ruleaza un ciclu complet: evaluare alerte, decizie TTS (cooldown/preemptiune), Observer si SD
     Alerta executaCiclu(double timpCurentSec, bool& aEmisTTS, bool salveazaPeSD = true);
 
     // 3 metode specifice temei bazate pe upcast (vector<Senzor*>) si downcast (dynamic_cast)
@@ -139,8 +142,5 @@ public:
     const BufferCircular<Alerta>& getIstoricAlerteTTS() const;
     const std::map<std::string, int>& getStatisticiAlertePeSursa() const;
 };
-
-// Operator non-membru pentru afisarea unei alerte (utilizat si de BufferCircular<Alerta>)
-std::ostream& operator<<(std::ostream& os, const UnitateCentrala::Alerta& alerta);
 
 #endif

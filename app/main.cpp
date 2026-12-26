@@ -1,5 +1,9 @@
+#include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -18,6 +22,7 @@
 #include "UnitateCentrala.h"
 #include "ExceptiiSistem.h"
 #include "BufferCircular.h"
+#include "DesignPatterns.h"
 
 namespace {
 void verificaMeteoStrict(WeatherAPI& meteo, const std::string& payload) {
@@ -40,16 +45,61 @@ void verificaScriereSDStrict(MemorieSD& sd,
     }
 }
 
-// Demonstreaza propagarea exceptiilor: nu prinde local, le lasa sa urce catre apelant
 void proceseazaTelemetrieStrict(WeatherAPI& meteo,
                                 const std::string& payloadMeteo,
                                 const std::string& pachetUART) {
     verificaMeteoStrict(meteo, payloadMeteo);
     verificaPachetUARTStrict(pachetUART);
 }
-} // namespace
 
-int main() {
+bool citesteLinie(std::string& out) {
+    if (!std::getline(std::cin, out)) {
+        return false;
+    }
+    if (!out.empty() && out.back() == '\r') {
+        out.pop_back();
+    }
+    return true;
+}
+
+bool citesteInt(const std::string& prompt, int& out) {
+    while (true) {
+        std::cout << prompt;
+        std::string linie;
+        if (!citesteLinie(linie)) {
+            return false;
+        }
+        std::size_t start = 0;
+        while (start < linie.size() &&
+               std::isspace(static_cast<unsigned char>(linie[start])) != 0) {
+            ++start;
+        }
+        std::size_t end = linie.size();
+        while (end > start &&
+               std::isspace(static_cast<unsigned char>(linie[end - 1])) != 0) {
+            --end;
+        }
+        const std::string curat = linie.substr(start, end - start);
+        if (curat.empty()) {
+            std::cout << "  Introduceti un numar valid.\n";
+            continue;
+        }
+
+        errno = 0;
+        char* endPtr = nullptr;
+        const long val = std::strtol(curat.c_str(), &endPtr, 10);
+        if (errno != 0 || endPtr == curat.c_str() || *endPtr != '\0' ||
+            val < std::numeric_limits<int>::min() || val > std::numeric_limits<int>::max()) {
+            std::cout << "  Optiune invalida. Incercati din nou.\n";
+            continue;
+        }
+
+        out = static_cast<int>(val);
+        return true;
+    }
+}
+
+void ruleazaSuitaCompleta() {
     auto tempHabitaclu = std::make_unique<SenzorTemperatura>(1, "Temperatura Habitaclu", 35.0);
     auto umidHabitaclu = std::make_unique<SenzorUmiditate>(2, "Umiditate Habitaclu", 75.0);
     auto imu = std::make_unique<SenzorIMU>(3, "Unitate Inertiala (IMU)", 0.30);
@@ -67,7 +117,7 @@ int main() {
     gps->actualizeazaDateGPS(65.0, 44.4268, 26.1025);
     rtc->actualizeazaTimpSiUzura("2026-12-03", "10:39:00", 240.0);
     iluminat->actualizeazaValoare(450.0);
-    senzorUV->actualizeazaDateUV(2875); // la Gain 18x, 18-bit (575 counts/UVI) -> 5.0 UVI
+    senzorUV->actualizeazaDateUV(2875);
     senzorAQI->actualizeazaDateComplete(72.0, 2, 1004.5, 115000.0, 620.0, 0.8);
 
     std::cout << "=== STARE CURENTA SENZORI (POLIMORFISM) ===\n";
@@ -87,7 +137,7 @@ int main() {
     std::cout << "2. Variatie dupa citirea 22.5 C (asteptat 2.5): "
               << tempHabitaclu->getVariatieTemperatura() << " C\n";
 
-    tempHabitaclu->actualizeazaValoare(150.0); // peste limita SHT31 (125 C) -> ignorat
+    tempHabitaclu->actualizeazaValoare(150.0);
     std::cout << "3. Dupa citire invalida 150.0 C (ramane 22.5): "
               << tempHabitaclu->getValoareCurenta() << " C\n";
 
@@ -110,20 +160,20 @@ int main() {
 
     iluminat->actualizeazaValoare(50.0);
     iluminat->actualizeazaValoare(50.0);
-    iluminat->actualizeazaValoare(50.0); // 3 citiri consecutive < 80 lx
+    iluminat->actualizeazaValoare(50.0);
     std::cout << "2. Dupa 3x50 lx -> mod noapte: "
               << (iluminat->esteModNoapte() ? "DA" : "NU")
               << " | " << iluminat->genereazaMesajVocal() << "\n";
 
     iluminat->actualizeazaValoare(150.0);
     iluminat->actualizeazaValoare(150.0);
-    iluminat->actualizeazaValoare(150.0); // in banda de histerezis 80..300 lx
+    iluminat->actualizeazaValoare(150.0);
     std::cout << "3. Dupa 3x150 lx -> ramane mod noapte (asteptat DA): "
               << (iluminat->esteModNoapte() ? "DA" : "NU") << "\n";
 
     iluminat->actualizeazaValoare(400.0);
     iluminat->actualizeazaValoare(400.0);
-    iluminat->actualizeazaValoare(400.0); // 3 citiri consecutive > 300 lx
+    iluminat->actualizeazaValoare(400.0);
     std::cout << "4. Dupa 3x400 lx -> revine la ZI (mod noapte asteptat NU): "
               << (iluminat->esteModNoapte() ? "DA" : "NU") << "\n";
 
@@ -297,7 +347,6 @@ int main() {
               << " | Mesaj: " << alerta.mesaj << "\n";
 
     std::cout << "\n=== TESTARE ETAPA 1: TEMPLATE BufferCircular<T> & EXCEPTII ===\n";
-
     BufferCircular<double> istoricTemp(3);
     istoricTemp += 20.0;
     istoricTemp += 22.0;
@@ -347,8 +396,6 @@ int main() {
               << EroareSistemAuto::getNumarTotalExceptii() << "\n";
 
     std::cout << "\n=== TESTARE ETAPA 2: OPERATORI, DOWNCAST & STL CU LAMBDA ===\n";
-
-    // 1. Constructori supraincarcati WeatherAPI (default + 4 parametri cu payload)
     WeatherAPI meteoDefault;
     WeatherAPI meteoB("Bucuresti", 44.4268, 26.1025,
                       "temp=18.5;hum=55;p0=1015.0;wind=10;uv=4.0;aqi=35;cond=INNORAT");
@@ -358,7 +405,7 @@ int main() {
               << " | operator== (asteptat DA): " << (meteoDefault == meteoB ? "DA" : "NU") << "\n";
     std::cout << "   operator<<: " << meteoDefault << "\n";
 
-    meteoDefault += 2000; // operator+= membru: depaseste cache-ul de 1800 s
+    meteoDefault += 2000;
     std::cout << "2. Dupa meteoDefault += 2000 -> proaspete (asteptat NU): "
               << (meteoDefault.suntDateValideSiProaspete() ? "DA" : "NU")
               << " | inca == ca date (asteptat DA): " << (meteoDefault == meteoB ? "DA" : "NU") << "\n";
@@ -370,11 +417,10 @@ int main() {
         std::cout << "3. Ctor 4-arg payload invalid prins: " << ex.what() << "\n";
     }
 
-    // 2. Downcast (dynamic_cast) pe senzorii din UnitateCentrala
     iluminat->setMtreg(69);
-    iluminat->actualizeazaValoare(60000.0); // saturatie la MTreg=69
+    iluminat->actualizeazaValoare(60000.0);
     senzorUV->setModCanal(SenzorUV::ModCanal::ALS);
-    senzorUV->actualizeazaValoare(9.0);     // UV foarte ridicat -> trebuie comutat pe Gain X3
+    senzorUV->actualizeazaValoare(9.0);
     const int optimizati = unitate.optimizeazaSenzoriOpticiPentruSoare();
     std::cout << "4. Downcast optimizeazaSenzoriOptici (asteptat 2): " << optimizati
               << " | Limita BH1750: " << iluminat->getLimitaSaturatieLux()
@@ -389,7 +435,6 @@ int main() {
         std::cout << "   - " << rec << "\n";
     }
 
-    // 3. Algoritmi STL cu lambda + map + BufferCircular<Alerta>
     std::cout << "7. Alerte cu prioritate >= MEDIUM (count_if lambda): "
               << unitate.numaraAlerteCelPutin(UnitateCentrala::PrioritateAlerta::MEDIUM) << "\n";
     const std::vector<Senzor*> senzorCritici = unitate.getSenzoriCritici();
@@ -404,7 +449,306 @@ int main() {
 
     unitate.afiseazaStatisticiAlerte();
     std::cout << "9. Ultimele alerte TTS (BufferCircular dim="
-              << unitate.getIstoricAlerteTTS().getDimensiune() << ")\n\n";
+              << unitate.getIstoricAlerteTTS().getDimensiune() << ")\n";
 
+    std::cout << "\n=== TESTARE ETAPA 3: DESIGN PATTERNS (OBSERVER & STRATEGY) ===\n";
+    ObservatorConsolaTTS obsConsola(true);
+    ObservatorStatistici obsStats;
+    UnitateCentrala unitateDP("SDM Patterns Demo", 10.0);
+    unitateDP.conecteazaSenzori(
+        tempHabitaclu.get(), umidHabitaclu.get(), imu.get(), micFFT.get(),
+        gps.get(), rtc.get(), iluminat.get(), senzorUV.get(), senzorAQI.get()
+    );
+    unitateDP.getWeatherAPI().parseazaRaspunsSimplificat(
+        "temp=22.0;hum=45;p0=1011.0;wind=12;uv=7.0;aqi=42;cond=SENIN");
+    unitateDP.adaugaObservator(&obsConsola);
+    unitateDP.adaugaObservator(&obsStats);
+
+    iluminat->actualizeazaValoare(30000.0);
+    senzorUV->actualizeazaValoare(0.6);
+
+    bool dpEmis = false;
+    UnitateCentrala::Alerta a1 = unitateDP.executaCiclu(0.0, dpEmis, false);
+    std::cout << "1. Strategie " << unitateDP.getNumeStrategiePrioritizare()
+              << " -> sursa #1 (asteptat GPS+IMU): " << a1.sursa << "\n";
+
+    unitateDP.setStrategiePrioritizare(std::make_unique<StrategieConfort>());
+    unitateDP.reseteazaCooldownTTS();
+    UnitateCentrala::Alerta a2 = unitateDP.executaCiclu(1.0, dpEmis, false);
+    std::cout << "2. Strategie " << unitateDP.getNumeStrategiePrioritizare()
+              << " -> sursa #1 (asteptat Microclimat T&H): " << a2.sursa << "\n";
+
+    unitateDP.getWeatherAPI().parseazaRaspunsSimplificat(
+        "temp=1.0;hum=92;p0=1018.0;wind=10;uv=0.2;aqi=190;cond=CEATA");
+    UnitateCentrala::Alerta a3 = unitateDP.executaCiclu(2.0, dpEmis, false);
+    std::cout << "3. Preemptiune HIGH sub Confort -> sursa #1 (asteptat WeatherAPI (Polei)): "
+              << a3.sursa << "\n";
+
+    obsStats.afiseazaRezumat();
+
+    UnitateCentrala copieDP(unitateDP); // verifica clonarea profunda a strategiei
+    std::cout << "4. Copy ctor Strategy clonat: " << copieDP.getNumeStrategiePrioritizare()
+              << " | Observatori copiati: " << copieDP.getNumarObservatori() << "\n";
+
+    copieDP.opresteInSiguranta();
+    unitateDP.opresteInSiguranta();
+    std::cout << "\n";
+}
+
+void aplicaScenariu(int scenariu,
+                    SenzorTemperatura& temp,
+                    SenzorUmiditate& umid,
+                    SenzorIMU& imu,
+                    SenzorPresiuneSonora& mic,
+                    ModulGPS& gps,
+                    SenzorIluminat& iluminat,
+                    SenzorUV& uv,
+                    SenzorAQI& aqi,
+                    WeatherAPI& meteo) {
+    switch (scenariu) {
+        case 1:
+            meteo.parseazaRaspunsSimplificat(
+                "temp=1.0;hum=92;p0=1018.0;wind=10;uv=0.2;aqi=190;cond=CEATA");
+            std::cout << "Scenariu activat: Risc de polei si ceata (WeatherAPI HIGH).\n";
+            break;
+        case 2:
+            gps.actualizeazaDateGPS(65.0, 44.4268, 26.1025);
+            gps.actualizeazaDateGPS(40.0, 44.4272, 26.1028);
+            imu.actualizeazaDateComplete(0.20, -0.68, 3.0);
+            std::cout << "Scenariu activat: Franare brusca confirmata (GPS+IMU HIGH).\n";
+            break;
+        case 3:
+            iluminat.actualizeazaValoare(30000.0);
+            uv.actualizeazaValoare(0.6);
+            temp.actualizeazaValoare(36.0);
+            std::cout << "Scenariu activat: Efect de sera (UV+Lux+Temp MEDIUM).\n";
+            break;
+        case 4:
+            iluminat.actualizeazaValoare(50.0);
+            iluminat.actualizeazaValoare(50.0);
+            iluminat.actualizeazaValoare(50.0);
+            std::cout << "Scenariu activat: Mod noapte / tunel (Iluminat LOW).\n";
+            break;
+        case 5:
+            aqi.actualizeazaDateComplete(230.0, 3, 1004.0, 18000.0, 1500.0, 3.5);
+            meteo.parseazaRaspunsSimplificat(
+                "temp=21.0;hum=45;p0=1012.0;wind=10;uv=5.0;aqi=35;cond=SENIN");
+            std::cout << "Scenariu activat: Poluare habitaclu cu aer exterior curat (AQI+WeatherAPI).\n";
+            break;
+        case 6:
+            temp.actualizeazaValoare(21.5);
+            umid.actualizeazaValoare(48.0);
+            imu.actualizeazaDateComplete(0.08, 0.01, 2.0);
+            mic.actualizeazaSpectruFFT(58.0, 200.0);
+            gps.actualizeazaDateGPS(50.0, 44.4268, 26.1025);
+            iluminat.actualizeazaValoare(500.0);
+            iluminat.actualizeazaValoare(500.0);
+            iluminat.actualizeazaValoare(500.0);
+            uv.actualizeazaValoare(1.2);
+            aqi.actualizeazaDateComplete(65.0, 3, 1013.0, 120000.0, 580.0, 0.6);
+            meteo.parseazaRaspunsSimplificat(
+                "temp=20.0;hum=50;p0=1013.25;wind=8;uv=4.0;aqi=40;cond=SENIN");
+            std::cout << "Scenariu resetat la parametri normali.\n";
+            break;
+        default:
+            std::cout << "Scenariu necunoscut.\n";
+            break;
+    }
+}
+
+void afiseazaMeniu() {
+    std::cout << "\n================ SDM AUTO ASSISTANT ================\n"
+              << "1. Ruleaza suita completa de teste automate\n"
+              << "2. Afiseaza panoul UI si starea celor 9 senzori\n"
+              << "3. Actualizeaza WeatherAPI (citire prin operator>>)\n"
+              << "4. Executa ciclu de monitorizare (+TTS, +Observer, +SD)\n"
+              << "5. Schimba strategia de prioritizare (Siguranta <-> Confort)\n"
+              << "6. Optimizeaza senzorii optici si calibrari (dynamic_cast)\n"
+              << "7. Afiseaza istoric TTS (BufferCircular) si statistici\n"
+              << "8. Genereaza si valideaza pachet UART Bridge (+test corupt)\n"
+              << "9. Simuleaza scenariu senzor (polei/franare/sera/noapte/aer)\n"
+              << "0. Oprire sigura (flush SD) si iesire\n"
+              << "====================================================\n";
+}
+} // namespace
+
+int main() {
+    auto tempHabitaclu = std::make_unique<SenzorTemperatura>(1, "Temperatura Habitaclu", 35.0);
+    auto umidHabitaclu = std::make_unique<SenzorUmiditate>(2, "Umiditate Habitaclu", 75.0);
+    auto imu = std::make_unique<SenzorIMU>(3, "Unitate Inertiala (IMU)", 0.30);
+    auto micFFT = std::make_unique<SenzorPresiuneSonora>(4, "Microfon FFT", 80.0);
+    auto gps = std::make_unique<ModulGPS>(5, "Modul GPS", 130.0, 50.0);
+    auto rtc = std::make_unique<ModulRTC>(6, "Modul RTC", 365.0, 0.08);
+    auto iluminat = std::make_unique<SenzorIluminat>(7, "Iluminat Bord", 80.0, 300.0, 3);
+    auto senzorUV = std::make_unique<SenzorUV>(8, "Senzor UV (LTR390)", 6.0);
+    auto senzorAQI = std::make_unique<SenzorAQI>(9, "Calitate Aer (BME680)", 151.0);
+
+    // Stare initiala realista pentru modul interactiv
+    tempHabitaclu->actualizeazaValoare(20.0);
+    umidHabitaclu->actualizeazaValoare(92.0);
+    imu->actualizeazaDateComplete(0.34, -0.05, 5.0);
+    micFFT->actualizeazaSpectruFFT(62.0, 250.0);
+    gps->actualizeazaDateGPS(55.0, 44.4268, 26.1025);
+    rtc->actualizeazaTimpSiUzura("2026-12-03", "10:39:00", 240.0);
+    iluminat->actualizeazaValoare(450.0);
+    senzorUV->actualizeazaDateUV(2875);
+    senzorAQI->actualizeazaDateComplete(195.0, 3, 1004.5, 22000.0, 1280.0, 2.9);
+
+    std::vector<Senzor*> senzori = {
+        tempHabitaclu.get(), umidHabitaclu.get(), imu.get(), micFFT.get(),
+        gps.get(), rtc.get(), iluminat.get(), senzorUV.get(), senzorAQI.get()
+    };
+
+    // Observatorii traiesc mai mult decat UnitateCentrala (ordine inversa a destructorilor)
+    ObservatorConsolaTTS obsTTS(true);
+    ObservatorStatistici obsStatistici;
+
+    UnitateCentrala unitate("SDM Auto Assistant", 10.0);
+    unitate.conecteazaSenzori(
+        tempHabitaclu.get(), umidHabitaclu.get(), imu.get(), micFFT.get(),
+        gps.get(), rtc.get(), iluminat.get(), senzorUV.get(), senzorAQI.get()
+    );
+    unitate.getWeatherAPI().parseazaRaspunsSimplificat(
+        "temp=22.0;hum=45;p0=1011.0;wind=12;uv=7.0;aqi=42;cond=SENIN");
+    unitate.adaugaObservator(&obsTTS);
+    unitate.adaugaObservator(&obsStatistici);
+
+    double timpSimulatSec = 0.0;
+    bool strategieConfortActiva = false;
+
+    while (true) {
+        afiseazaMeniu();
+        int optiune = -1;
+        if (!citesteInt("Alegeti optiunea: ", optiune)) {
+            std::cout << "\nSfarsit de intrare (EOF). Oprire sigura...\n";
+            break;
+        }
+
+        if (optiune == 0) {
+            const bool ok = unitate.opresteInSiguranta();
+            std::cout << "Oprire sigura finalizata (SD flush/unmount: "
+                      << (ok ? "OK" : "EROARE") << ").\n";
+            break;
+        }
+
+        switch (optiune) {
+            case 1:
+                ruleazaSuitaCompleta();
+                break;
+
+            case 2:
+                unitate.afiseazaPanouUI();
+                std::cout << "--- Senzori conectati (polimorfism) ---\n";
+                for (const Senzor* s : senzori) {
+                    s->afiseazaStare();
+                }
+                std::cout << unitate.getWeatherAPI() << "\n";
+                break;
+
+            case 3: {
+                std::cout << "Exemplu: temp=1.0;hum=92;p0=1018.0;wind=10;uv=0.2;aqi=190;cond=CEATA\n";
+                std::cout << "Payload meteo: ";
+                std::string payload;
+                if (!citesteLinie(payload)) {
+                    break;
+                }
+                try {
+                    std::istringstream iss(payload);
+                    if (!(iss >> unitate.getWeatherAPI())) {
+                        throw EroareValidareDate(unitate.getWeatherAPI().getUltimaEroare(),
+                                                 "WeatherAPI", 112);
+                    }
+                    std::cout << "Actualizat: " << unitate.getWeatherAPI() << "\n";
+                } catch (const EroareSistemAuto& ex) {
+                    std::cout << "Eroare prinsa: " << ex.what() << "\n";
+                }
+                break;
+            }
+
+            case 4: {
+                bool emisTTS = false;
+                const UnitateCentrala::Alerta alerta =
+                    unitate.executaCiclu(timpSimulatSec, emisTTS, true);
+                std::cout << "Ciclu t=" << timpSimulatSec << "s | Strategie: "
+                          << unitate.getNumeStrategiePrioritizare()
+                          << " | Alerta principala: " << alerta
+                          << " | TTS emis: " << (emisTTS ? "DA" : "NU (cooldown)") << "\n";
+                timpSimulatSec += 5.0;
+                break;
+            }
+
+            case 5:
+                strategieConfortActiva = !strategieConfortActiva;
+                if (strategieConfortActiva) {
+                    unitate.setStrategiePrioritizare(std::make_unique<StrategieConfort>());
+                } else {
+                    unitate.setStrategiePrioritizare(std::make_unique<StrategieSiguranta>());
+                }
+                unitate.reseteazaCooldownTTS();
+                std::cout << "Strategie schimbata in: "
+                          << unitate.getNumeStrategiePrioritizare()
+                          << " (cooldown TTS resetat pentru testare).\n";
+                break;
+
+            case 6: {
+                const int optimizati = unitate.optimizeazaSenzoriOpticiPentruSoare();
+                std::cout << "Senzori optici optimizati (dynamic_cast): " << optimizati << "\n";
+                std::cout << "Scor risc ambiental: "
+                          << unitate.calculeazaScorRiscAmbiental() << "/100\n";
+                const std::vector<std::string> recs = unitate.genereazaRecomandariCalibrare();
+                std::cout << "Recomandari calibrare (" << recs.size() << "):\n";
+                for (const std::string& r : recs) {
+                    std::cout << "  - " << r << "\n";
+                }
+                break;
+            }
+
+            case 7:
+                std::cout << "Istoric TTS (BufferCircular, "
+                          << unitate.getIstoricAlerteTTS().getDimensiune() << '/'
+                          << unitate.getIstoricAlerteTTS().getCapacitateMaxima() << "): "
+                          << unitate.getIstoricAlerteTTS() << "\n";
+                unitate.afiseazaStatisticiAlerte();
+                obsStatistici.afiseazaRezumat();
+                break;
+
+            case 8: {
+                const std::string pachet = unitate.genereazaPachetUART();
+                std::cout << "Pachet UART generat: " << pachet << "\n";
+                std::cout << "Validare pachet corect: "
+                          << (UnitateCentrala::valideazaChecksumUART(pachet) ? "OK" : "INVALID") << "\n";
+                std::string corupt = pachet;
+                corupt[1] = 'X';
+                try {
+                    verificaPachetUARTStrict(corupt);
+                } catch (const EroareProtocolUART& ex) {
+                    std::cout << "Validare pachet corupt (exceptie): " << ex.what() << "\n";
+                }
+                break;
+            }
+
+            case 9: {
+                std::cout << "  1. Risc polei / ceata (HIGH)\n"
+                          << "  2. Franare brusca GPS+IMU (HIGH)\n"
+                          << "  3. Efect de sera UV+Lux+Temp (MEDIUM)\n"
+                          << "  4. Mod noapte / tunel (LOW)\n"
+                          << "  5. Poluare habitaclu + aer curat afara (AQI)\n"
+                          << "  6. Reset la parametri normali\n";
+                int scen = -1;
+                if (citesteInt("Alegeti scenariul (1-6): ", scen)) {
+                    aplicaScenariu(scen, *tempHabitaclu, *umidHabitaclu, *imu, *micFFT,
+                                   *gps, *iluminat, *senzorUV, *senzorAQI,
+                                   unitate.getWeatherAPI());
+                }
+                break;
+            }
+
+            default:
+                std::cout << "Optiune invalida (alegeti intre 0 si 9).\n";
+                break;
+        }
+    }
+
+    unitate.opresteInSiguranta();
     return 0;
 }

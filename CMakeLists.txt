@@ -83,6 +83,7 @@ target_sources(${MAIN_LIBRARY_NAME}
         src/WeatherAPI.cpp
         src/UnitateCentrala.cpp
         src/ExceptiiSistem.cpp
+        src/DesignPatterns.cpp
 )
 
 # NOTE: Add all defined targets (e.g. executables, libraries, etc. )

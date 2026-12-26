@@ -36,6 +36,8 @@ UnitateCentrala::UnitateCentrala(const std::string& numeSistem_,
       alerteActive(),
       istoricAlerteTTS(MAX_ISTORIC_ALERTE),
       statisticiAlertePeSursa(),
+      strategiePrioritizare(std::make_unique<StrategieSiguranta>()),
+      observatori(),
       totalMesajeTTSEmise(0),
       totalAlerteSuprimateCooldown(0) {}
 
@@ -67,6 +69,8 @@ UnitateCentrala::UnitateCentrala(const std::string& numeSistem_,
       alerteActive(),
       istoricAlerteTTS(MAX_ISTORIC_ALERTE),
       statisticiAlertePeSursa(),
+      strategiePrioritizare(std::make_unique<StrategieSiguranta>()),
+      observatori(),
       totalMesajeTTSEmise(0),
       totalAlerteSuprimateCooldown(0) {}
 
@@ -93,6 +97,10 @@ UnitateCentrala::UnitateCentrala(const UnitateCentrala& other)
       alerteActive(other.alerteActive),
       istoricAlerteTTS(other.istoricAlerteTTS),
       statisticiAlertePeSursa(other.statisticiAlertePeSursa),
+      strategiePrioritizare(other.strategiePrioritizare
+                                ? other.strategiePrioritizare->cloneaza()
+                                : std::make_unique<StrategieSiguranta>()),
+      observatori(other.observatori),
       totalMesajeTTSEmise(other.totalMesajeTTSEmise),
       totalAlerteSuprimateCooldown(other.totalAlerteSuprimateCooldown) {}
 
@@ -120,6 +128,10 @@ UnitateCentrala& UnitateCentrala::operator=(const UnitateCentrala& other) {
         alerteActive = other.alerteActive;
         istoricAlerteTTS = other.istoricAlerteTTS;
         statisticiAlertePeSursa = other.statisticiAlertePeSursa;
+        strategiePrioritizare = other.strategiePrioritizare
+                                    ? other.strategiePrioritizare->cloneaza()
+                                    : std::make_unique<StrategieSiguranta>();
+        observatori = other.observatori;
         totalMesajeTTSEmise = other.totalMesajeTTSEmise;
         totalAlerteSuprimateCooldown = other.totalAlerteSuprimateCooldown;
     }
@@ -154,6 +166,14 @@ void UnitateCentrala::actualizeazaListaSenzori() {
     }
 }
 
+void UnitateCentrala::notificaObservatori(const Alerta& alerta, double timpSec) const {
+    for (IObservatorAlerta* obs : observatori) {
+        if (obs != nullptr) {
+            obs->laAlertaEmisa(alerta, timpSec);
+        }
+    }
+}
+
 void UnitateCentrala::conecteazaSenzori(SenzorTemperatura* temp_,
                                         SenzorUmiditate* umid_,
                                         SenzorIMU* imu_,
@@ -175,14 +195,44 @@ void UnitateCentrala::conecteazaSenzori(SenzorTemperatura* temp_,
     actualizeazaListaSenzori();
 }
 
-std::string UnitateCentrala::prioritateToString(PrioritateAlerta prioritate) {
-    switch (prioritate) {
-        case PrioritateAlerta::HIGH:   return "HIGH";
-        case PrioritateAlerta::MEDIUM: return "MEDIUM";
-        case PrioritateAlerta::LOW:    return "LOW";
-        case PrioritateAlerta::INFO:
-        default:                       return "INFO";
+void UnitateCentrala::setStrategiePrioritizare(
+    std::unique_ptr<IStrategiePrioritizare> strategieNoua) {
+    if (strategieNoua != nullptr) {
+        strategiePrioritizare = std::move(strategieNoua);
     }
+}
+
+std::string UnitateCentrala::getNumeStrategiePrioritizare() const {
+    return (strategiePrioritizare != nullptr) ? strategiePrioritizare->getNume() : "Necunoscuta";
+}
+
+void UnitateCentrala::adaugaObservator(IObservatorAlerta* obs) {
+    if (obs == nullptr) {
+        return;
+    }
+    if (std::find(observatori.begin(), observatori.end(), obs) == observatori.end()) {
+        observatori.push_back(obs);
+    }
+}
+
+void UnitateCentrala::eliminaObservator(IObservatorAlerta* obs) {
+    observatori.erase(
+        std::remove(observatori.begin(), observatori.end(), obs),
+        observatori.end());
+}
+
+std::size_t UnitateCentrala::getNumarObservatori() const noexcept {
+    return observatori.size();
+}
+
+void UnitateCentrala::reseteazaCooldownTTS() noexcept {
+    areUltimaRostire = false;
+    timpUltimaRostireSec = 0.0;
+    ultimaPrioritateEmisa = PrioritateAlerta::INFO;
+}
+
+std::string UnitateCentrala::prioritateToString(PrioritateAlerta prioritate) {
+    return ::prioritateToString(prioritate);
 }
 
 std::vector<UnitateCentrala::Alerta> UnitateCentrala::evalueazaAlerte() const {
@@ -290,10 +340,9 @@ std::vector<UnitateCentrala::Alerta> UnitateCentrala::evalueazaAlerte() const {
         }
     }
 
-    std::stable_sort(alerte.begin(), alerte.end(),
-                     [](const Alerta& a, const Alerta& b) {
-                         return static_cast<int>(a.prioritate) > static_cast<int>(b.prioritate);
-                     });
+    if (strategiePrioritizare != nullptr) {
+        strategiePrioritizare->sorteaza(alerte);
+    }
     return alerte;
 }
 
@@ -331,6 +380,7 @@ UnitateCentrala::Alerta UnitateCentrala::executaCiclu(double timpCurentSec,
         istoricAlerteTTS += principala;
         ++statisticiAlertePeSursa[principala.sursa];
         ++totalMesajeTTSEmise;
+        notificaObservatori(principala, timpCurentSec);
     } else {
         ++totalAlerteSuprimateCooldown;
     }
@@ -338,7 +388,6 @@ UnitateCentrala::Alerta UnitateCentrala::executaCiclu(double timpCurentSec,
     return principala;
 }
 
-// Metoda downcast #1: ajustare dinamica a parametrilor optici pe senzorii saturati / UV
 int UnitateCentrala::optimizeazaSenzoriOpticiPentruSoare() {
     int senzoriOptimizati = 0;
     for (Senzor* s : listaSenzori) {
@@ -372,7 +421,6 @@ int UnitateCentrala::optimizeazaSenzoriOpticiPentruSoare() {
     return senzoriOptimizati;
 }
 
-// Metoda downcast #2: agregarea unui scor de risc ambiental [0..100] specific tipului de senzor
 double UnitateCentrala::calculeazaScorRiscAmbiental() const {
     double scor = 0.0;
     for (const Senzor* s : listaSenzori) {
@@ -406,7 +454,6 @@ double UnitateCentrala::calculeazaScorRiscAmbiental() const {
     return std::min(100.0, scor);
 }
 
-// Metoda downcast #3: recomandari specifice de calibrare si mentenanta
 std::vector<std::string> UnitateCentrala::genereazaRecomandariCalibrare() const {
     std::vector<std::string> recomandari;
     for (const Senzor* s : listaSenzori) {
@@ -511,7 +558,9 @@ void UnitateCentrala::afiseazaPanouUI() const {
     std::cout << "[UI - " << numeSistem << "] "
               << ((modulRTC != nullptr) ? modulRTC->genereazaTimestamp() : "N/A")
               << " | Tema: " << modUI << " (" << lumUI << "%)"
-              << " | Senzori conectati: " << listaSenzori.size()
+              << " | Strategie: " << getNumeStrategiePrioritizare()
+              << " | Observatori: " << observatori.size()
+              << " | Senzori: " << listaSenzori.size()
               << " | Alerte active: " << alerteActive.size()
               << " | TTS emise/suprimate: " << totalMesajeTTSEmise
               << '/' << totalAlerteSuprimateCooldown
@@ -574,10 +623,4 @@ const BufferCircular<UnitateCentrala::Alerta>& UnitateCentrala::getIstoricAlerte
 }
 const std::map<std::string, int>& UnitateCentrala::getStatisticiAlertePeSursa() const {
     return statisticiAlertePeSursa;
-}
-
-std::ostream& operator<<(std::ostream& os, const UnitateCentrala::Alerta& alerta) {
-    os << '[' << UnitateCentrala::prioritateToString(alerta.prioritate)
-       << " - " << alerta.sursa << "] " << alerta.mesaj;
-    return os;
 }
