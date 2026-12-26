@@ -5,6 +5,8 @@
 #include "SenzorTemperatura.h"
 #include "SenzorUV.h"
 #include "SenzorUmiditate.h"
+#include <istream>
+#include <ostream>
 #include <string>
 
 class WeatherAPI {
@@ -48,12 +50,19 @@ private:
     std::string ultimaEroare;
 
 public:
-    WeatherAPI(const std::string& oras_ = "Bucuresti",
-               double lat_ = 44.4268,
-               double lon_ = 26.1025);
+    // Constructori: default, de initializare si supraincarcat cu payload initial
+    WeatherAPI();
+    WeatherAPI(const std::string& oras_, double lat_, double lon_);
+    WeatherAPI(const std::string& oras_,
+               double lat_,
+               double lon_,
+               const std::string& payloadInitial);
     WeatherAPI(const WeatherAPI& other);
     WeatherAPI& operator=(const WeatherAPI& other);
     ~WeatherAPI();
+
+    // Operator membru: avanseaza vechimea cache-ului meteo (ex. meteo += 120)
+    WeatherAPI& operator+=(int secundeTrecute);
 
     void actualizeazaLocatie(double lat_, double lon_, const std::string& oras_ = "");
     bool actualizeazaDateMeteo(double tempExtC_,
@@ -104,5 +113,10 @@ public:
     bool getAreDateValide() const;
     std::string getUltimaEroare() const;
 };
+
+// Operatori non-membri (nu necesita friend)
+bool operator==(const WeatherAPI& lhs, const WeatherAPI& rhs);
+std::ostream& operator<<(std::ostream& os, const WeatherAPI& api);
+std::istream& operator>>(std::istream& is, WeatherAPI& api);
 
 #endif

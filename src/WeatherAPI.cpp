@@ -1,4 +1,5 @@
 #include "WeatherAPI.h"
+#include "ExceptiiSistem.h"
 
 #include <cctype>
 #include <cmath>
@@ -6,9 +7,12 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 
 namespace {
+constexpr double EPS_EGALITATE = 1e-6;
+
 std::string trimText(const std::string& text) {
     std::size_t start = 0;
     while (start < text.size() &&
@@ -68,7 +72,14 @@ WeatherAPI::StareMeteo stringToStareMeteo(const std::string& text) {
     if (sus == "CEATA" || sus == "FOG")          return WeatherAPI::StareMeteo::CEATA;
     return WeatherAPI::StareMeteo::NECUNOSCUT;
 }
+
+bool aproapeEgale(double a, double b) {
+    return std::fabs(a - b) < EPS_EGALITATE;
+}
 } // namespace
+
+WeatherAPI::WeatherAPI()
+    : WeatherAPI("Bucuresti", 44.4268, 26.1025) {}
 
 WeatherAPI::WeatherAPI(const std::string& oras_, double lat_, double lon_)
     : oras(oras_.empty() ? "Necunoscut" : oras_),
@@ -85,6 +96,16 @@ WeatherAPI::WeatherAPI(const std::string& oras_, double lat_, double lon_)
       esteOnline(false),
       areDateValide(false),
       ultimaEroare("") {}
+
+WeatherAPI::WeatherAPI(const std::string& oras_,
+                       double lat_,
+                       double lon_,
+                       const std::string& payloadInitial)
+    : WeatherAPI(oras_, lat_, lon_) {
+    if (!parseazaRaspunsSimplificat(payloadInitial)) {
+        throw EroareValidareDate(ultimaEroare, "WeatherAPI", 111);
+    }
+}
 
 WeatherAPI::WeatherAPI(const WeatherAPI& other)
     : oras(other.oras),
@@ -124,6 +145,19 @@ WeatherAPI& WeatherAPI::operator=(const WeatherAPI& other) {
 
 WeatherAPI::~WeatherAPI() {
     std::cout << "[LOG] Destructor WeatherAPI apelat.\n";
+}
+
+WeatherAPI& WeatherAPI::operator+=(int secundeTrecute) {
+    if (secundeTrecute <= 0) {
+        return *this;
+    }
+    const int maxInt = std::numeric_limits<int>::max();
+    if (vechimeDateSecunde > maxInt - secundeTrecute) {
+        vechimeDateSecunde = maxInt;
+    } else {
+        vechimeDateSecunde += secundeTrecute;
+    }
+    return *this;
 }
 
 void WeatherAPI::actualizeazaLocatie(double lat_, double lon_, const std::string& oras_) {
@@ -389,23 +423,7 @@ std::string WeatherAPI::genereazaAvertizareMeteo(const SenzorTemperatura& senzor
 }
 
 void WeatherAPI::afiseazaStare() const {
-    std::ostringstream oss;
-    oss << std::fixed << std::setprecision(1);
-    oss << "[WeatherAPI] Oras: " << oras
-        << " (" << latitudine << ", " << longitudine << ")"
-        << " | Online: " << (esteOnline ? "DA" : "NU")
-        << " | Valide/Proaspete: " << (suntDateValideSiProaspete() ? "DA" : "NU")
-        << " | Starea: " << getDescriereStareMeteo();
-    if (areDateValide) {
-        oss << " | T_ext: " << tempExterioaraC << " C"
-            << " | RH_ext: " << umiditateExterioara << "%"
-            << " | P0: " << presiuneNivelMareHpa << " hPa"
-            << " | Vant: " << vitezaVantKmh << " km/h"
-            << " | UV_ext: " << indiceUVExtern
-            << " | AQI_ext: " << aqiExterior
-            << " | Vechime: " << vechimeDateSecunde << " s";
-    }
-    std::cout << oss.str() << "\n";
+    std::cout << *this << "\n";
     if (!ultimaEroare.empty()) {
         std::cout << "  [WeatherAPI] Ultima eroare: " << ultimaEroare << "\n";
     }
@@ -426,3 +444,50 @@ int WeatherAPI::getVechimeDateSecunde() const { return vechimeDateSecunde; }
 bool WeatherAPI::getEsteOnline() const { return esteOnline; }
 bool WeatherAPI::getAreDateValide() const { return areDateValide; }
 std::string WeatherAPI::getUltimaEroare() const { return ultimaEroare; }
+
+// Compara continutul meteo (locatie + date masurate), ignorand vechimea cache-ului
+bool operator==(const WeatherAPI& lhs, const WeatherAPI& rhs) {
+    return lhs.getOras() == rhs.getOras() &&
+           aproapeEgale(lhs.getLatitudine(), rhs.getLatitudine()) &&
+           aproapeEgale(lhs.getLongitudine(), rhs.getLongitudine()) &&
+           lhs.getAreDateValide() == rhs.getAreDateValide() &&
+           lhs.getStareMeteo() == rhs.getStareMeteo() &&
+           aproapeEgale(lhs.getTempExterioaraC(), rhs.getTempExterioaraC()) &&
+           aproapeEgale(lhs.getUmiditateExterioara(), rhs.getUmiditateExterioara()) &&
+           aproapeEgale(lhs.getPresiuneNivelMareHpa(), rhs.getPresiuneNivelMareHpa()) &&
+           aproapeEgale(lhs.getVitezaVantKmh(), rhs.getVitezaVantKmh()) &&
+           aproapeEgale(lhs.getIndiceUVExtern(), rhs.getIndiceUVExtern()) &&
+           aproapeEgale(lhs.getAqiExterior(), rhs.getAqiExterior());
+}
+
+std::ostream& operator<<(std::ostream& os, const WeatherAPI& api) {
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(1);
+    oss << "[WeatherAPI] Oras: " << api.getOras()
+        << " (" << api.getLatitudine() << ", " << api.getLongitudine() << ")"
+        << " | Online: " << (api.getEsteOnline() ? "DA" : "NU")
+        << " | Valide/Proaspete: " << (api.suntDateValideSiProaspete() ? "DA" : "NU")
+        << " | Starea: " << api.getDescriereStareMeteo();
+    if (api.getAreDateValide()) {
+        oss << " | T_ext: " << api.getTempExterioaraC() << " C"
+            << " | RH_ext: " << api.getUmiditateExterioara() << "%"
+            << " | P0: " << api.getPresiuneNivelMareHpa() << " hPa"
+            << " | Vant: " << api.getVitezaVantKmh() << " km/h"
+            << " | UV_ext: " << api.getIndiceUVExtern()
+            << " | AQI_ext: " << api.getAqiExterior()
+            << " | Vechime: " << api.getVechimeDateSecunde() << " s";
+    }
+    os << oss.str();
+    return os;
+}
+
+std::istream& operator>>(std::istream& is, WeatherAPI& api) {
+    std::string payload;
+    if (!(is >> payload)) {
+        return is;
+    }
+    if (!api.parseazaRaspunsSimplificat(payload)) {
+        is.setstate(std::ios::failbit);
+    }
+    return is;
+}

@@ -1,6 +1,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 #include "SenzorTemperatura.h"
@@ -297,30 +298,26 @@ int main() {
 
     std::cout << "\n=== TESTARE ETAPA 1: TEMPLATE BufferCircular<T> & EXCEPTII ===\n";
 
-    // Instantierea 1: BufferCircular<double> (media mobila pentru citiri de temperatura)
     BufferCircular<double> istoricTemp(3);
     istoricTemp += 20.0;
     istoricTemp += 22.0;
     istoricTemp += 24.0;
-    istoricTemp.adauga(26.0); // elimina 20.0 (capacitate 3)
+    istoricTemp.adauga(26.0);
     std::cout << "1. BufferCircular<double>: " << istoricTemp
               << " | Media (asteptat 24): " << istoricTemp.calculeazaMedia() << " C\n";
 
-    // Instantierea 2: BufferCircular<UnitateCentrala::Alerta> (ultimele alerte UI)
     BufferCircular<UnitateCentrala::Alerta> istoricAlerte(2);
     istoricAlerte.adauga({UnitateCentrala::PrioritateAlerta::LOW, "Iluminat", "Mod noapte activat."});
     istoricAlerte.adauga({UnitateCentrala::PrioritateAlerta::MEDIUM, "Microclimat", "Risc condens."});
     istoricAlerte.adauga({UnitateCentrala::PrioritateAlerta::HIGH, "WeatherAPI", "Risc polei."});
     std::cout << "2. BufferCircular<Alerta> dim (asteptat 2): " << istoricAlerte.getDimensiune()
-              << " | Veche: [" << istoricAlerte.getCelMaiVechi().sursa << "]"
-              << " | Ultima: [" << istoricAlerte.getUltimul().sursa << "]\n";
+              << " | Continut: " << istoricAlerte << "\n";
 
-    // Propagare + upcasting in blocurile catch
     EroareSistemAuto::reseteazaContorExceptii();
 
     try {
         proceseazaTelemetrieStrict(meteo, "temp=999;hum=abc", pachetUART);
-    } catch (const EroareSistemAuto& ex) { // upcasting: EroareValidareDate -> EroareSistemAuto
+    } catch (const EroareSistemAuto& ex) {
         std::cout << "3. Prinsa ca baza (upcast): " << ex.what() << "\n";
     }
 
@@ -328,7 +325,7 @@ int main() {
         proceseazaTelemetrieStrict(meteo,
                                    "temp=12.0;hum=60;p0=1013.2;wind=5;uv=1;aqi=30;cond=SENIN",
                                    pachetCorupt);
-    } catch (const EroareSistemAuto& ex) { // upcasting: EroareProtocolUART -> EroareSistemAuto
+    } catch (const EroareSistemAuto& ex) {
         std::cout << "4. Prinsa ca baza (upcast): " << ex.what() << "\n";
     }
 
@@ -342,12 +339,72 @@ int main() {
 
     try {
         std::cout << istoricTemp[99] << "\n";
-    } catch (const std::exception& ex) { // upcasting pana la std::exception
+    } catch (const std::exception& ex) {
         std::cout << "6. Prinsa ca std::exception: " << ex.what() << "\n";
     }
 
     std::cout << "7. Total exceptii contorizate static (asteptat 4): "
-              << EroareSistemAuto::getNumarTotalExceptii() << "\n\n";
+              << EroareSistemAuto::getNumarTotalExceptii() << "\n";
+
+    std::cout << "\n=== TESTARE ETAPA 2: OPERATORI, DOWNCAST & STL CU LAMBDA ===\n";
+
+    // 1. Constructori supraincarcati WeatherAPI (default + 4 parametri cu payload)
+    WeatherAPI meteoDefault;
+    WeatherAPI meteoB("Bucuresti", 44.4268, 26.1025,
+                      "temp=18.5;hum=55;p0=1015.0;wind=10;uv=4.0;aqi=35;cond=INNORAT");
+    std::istringstream issMeteo("temp=18.5;hum=55;p0=1015.0;wind=10;uv=4.0;aqi=35;cond=INNORAT");
+    issMeteo >> meteoDefault;
+    std::cout << "1. operator>> valid (asteptat DA): " << (!issMeteo.fail() ? "DA" : "NU")
+              << " | operator== (asteptat DA): " << (meteoDefault == meteoB ? "DA" : "NU") << "\n";
+    std::cout << "   operator<<: " << meteoDefault << "\n";
+
+    meteoDefault += 2000; // operator+= membru: depaseste cache-ul de 1800 s
+    std::cout << "2. Dupa meteoDefault += 2000 -> proaspete (asteptat NU): "
+              << (meteoDefault.suntDateValideSiProaspete() ? "DA" : "NU")
+              << " | inca == ca date (asteptat DA): " << (meteoDefault == meteoB ? "DA" : "NU") << "\n";
+
+    try {
+        WeatherAPI meteoInvalid("Buzau", 45.15, 26.82, "temp=invalid;hum=50;p0=1013");
+        std::cout << meteoInvalid << "\n";
+    } catch (const EroareValidareDate& ex) {
+        std::cout << "3. Ctor 4-arg payload invalid prins: " << ex.what() << "\n";
+    }
+
+    // 2. Downcast (dynamic_cast) pe senzorii din UnitateCentrala
+    iluminat->setMtreg(69);
+    iluminat->actualizeazaValoare(60000.0); // saturatie la MTreg=69
+    senzorUV->setModCanal(SenzorUV::ModCanal::ALS);
+    senzorUV->actualizeazaValoare(9.0);     // UV foarte ridicat -> trebuie comutat pe Gain X3
+    const int optimizati = unitate.optimizeazaSenzoriOpticiPentruSoare();
+    std::cout << "4. Downcast optimizeazaSenzoriOptici (asteptat 2): " << optimizati
+              << " | Limita BH1750: " << iluminat->getLimitaSaturatieLux()
+              << " lx | Gain UV: " << static_cast<int>(senzorUV->getCastig()) << "x\n";
+
+    std::cout << "5. Downcast scor risc ambiental: "
+              << unitate.calculeazaScorRiscAmbiental() << "/100\n";
+
+    const std::vector<std::string> recomandari = unitate.genereazaRecomandariCalibrare();
+    std::cout << "6. Downcast recomandari calibrare (" << recomandari.size() << "):\n";
+    for (const std::string& rec : recomandari) {
+        std::cout << "   - " << rec << "\n";
+    }
+
+    // 3. Algoritmi STL cu lambda + map + BufferCircular<Alerta>
+    std::cout << "7. Alerte cu prioritate >= MEDIUM (count_if lambda): "
+              << unitate.numaraAlerteCelPutin(UnitateCentrala::PrioritateAlerta::MEDIUM) << "\n";
+    const std::vector<Senzor*> senzorCritici = unitate.getSenzoriCritici();
+    std::cout << "8. Senzori critici (copy_if lambda): " << senzorCritici.size() << " -> ";
+    for (std::size_t i = 0; i < senzorCritici.size(); ++i) {
+        if (i > 0) {
+            std::cout << ", ";
+        }
+        std::cout << senzorCritici[i]->getNume();
+    }
+    std::cout << "\n";
+
+    unitate.afiseazaStatisticiAlerte();
+    std::cout << "9. Ultimele alerte TTS (BufferCircular dim="
+              << unitate.getIstoricAlerteTTS().getDimensiune() << ")\n\n";
 
     return 0;
 }

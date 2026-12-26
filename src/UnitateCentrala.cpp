@@ -7,14 +7,37 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 
-namespace {
-bool comparaPrioritateDesc(const UnitateCentrala::Alerta& a,
-                           const UnitateCentrala::Alerta& b) {
-    return static_cast<int>(a.prioritate) > static_cast<int>(b.prioritate);
-}
-} // namespace
+UnitateCentrala::UnitateCentrala(const std::string& numeSistem_,
+                                 double cooldownTTSSec_)
+    : numeSistem(numeSistem_.empty() ? "SDM Auto Assistant" : numeSistem_),
+      sistemActiv(true),
+      memorieSD("SYS", 5, 1048576ULL, MemorieSD::CAPACITATE_MAX_FAT32_BYTES, false),
+      weatherAPI(),
+      senzorTemp(nullptr),
+      senzorUmid(nullptr),
+      senzorIMU(nullptr),
+      senzorMic(nullptr),
+      modulGPS(nullptr),
+      modulRTC(nullptr),
+      senzorIluminat(nullptr),
+      senzorUV(nullptr),
+      senzorAQI(nullptr),
+      listaSenzori(),
+      cooldownTTSSec((std::isfinite(cooldownTTSSec_) && cooldownTTSSec_ >= 0.0)
+                         ? cooldownTTSSec_
+                         : COOLDOWN_TTS_DEFAULT_SEC),
+      timpUltimaRostireSec(0.0),
+      areUltimaRostire(false),
+      ultimaPrioritateEmisa(PrioritateAlerta::INFO),
+      ultimulMesajTTS(""),
+      alerteActive(),
+      istoricAlerteTTS(MAX_ISTORIC_ALERTE),
+      statisticiAlertePeSursa(),
+      totalMesajeTTSEmise(0),
+      totalAlerteSuprimateCooldown(0) {}
 
 UnitateCentrala::UnitateCentrala(const std::string& numeSistem_,
                                  double cooldownTTSSec_,
@@ -42,6 +65,8 @@ UnitateCentrala::UnitateCentrala(const std::string& numeSistem_,
       ultimaPrioritateEmisa(PrioritateAlerta::INFO),
       ultimulMesajTTS(""),
       alerteActive(),
+      istoricAlerteTTS(MAX_ISTORIC_ALERTE),
+      statisticiAlertePeSursa(),
       totalMesajeTTSEmise(0),
       totalAlerteSuprimateCooldown(0) {}
 
@@ -66,6 +91,8 @@ UnitateCentrala::UnitateCentrala(const UnitateCentrala& other)
       ultimaPrioritateEmisa(other.ultimaPrioritateEmisa),
       ultimulMesajTTS(other.ultimulMesajTTS),
       alerteActive(other.alerteActive),
+      istoricAlerteTTS(other.istoricAlerteTTS),
+      statisticiAlertePeSursa(other.statisticiAlertePeSursa),
       totalMesajeTTSEmise(other.totalMesajeTTSEmise),
       totalAlerteSuprimateCooldown(other.totalAlerteSuprimateCooldown) {}
 
@@ -91,6 +118,8 @@ UnitateCentrala& UnitateCentrala::operator=(const UnitateCentrala& other) {
         ultimaPrioritateEmisa = other.ultimaPrioritateEmisa;
         ultimulMesajTTS = other.ultimulMesajTTS;
         alerteActive = other.alerteActive;
+        istoricAlerteTTS = other.istoricAlerteTTS;
+        statisticiAlertePeSursa = other.statisticiAlertePeSursa;
         totalMesajeTTSEmise = other.totalMesajeTTSEmise;
         totalAlerteSuprimateCooldown = other.totalAlerteSuprimateCooldown;
     }
@@ -261,7 +290,10 @@ std::vector<UnitateCentrala::Alerta> UnitateCentrala::evalueazaAlerte() const {
         }
     }
 
-    std::stable_sort(alerte.begin(), alerte.end(), comparaPrioritateDesc);
+    std::stable_sort(alerte.begin(), alerte.end(),
+                     [](const Alerta& a, const Alerta& b) {
+                         return static_cast<int>(a.prioritate) > static_cast<int>(b.prioritate);
+                     });
     return alerte;
 }
 
@@ -296,12 +328,137 @@ UnitateCentrala::Alerta UnitateCentrala::executaCiclu(double timpCurentSec,
         timpUltimaRostireSec = timpCurentSec;
         ultimaPrioritateEmisa = principala.prioritate;
         ultimulMesajTTS = principala.mesaj;
+        istoricAlerteTTS += principala;
+        ++statisticiAlertePeSursa[principala.sursa];
         ++totalMesajeTTSEmise;
     } else {
         ++totalAlerteSuprimateCooldown;
     }
 
     return principala;
+}
+
+// Metoda downcast #1: ajustare dinamica a parametrilor optici pe senzorii saturati / UV
+int UnitateCentrala::optimizeazaSenzoriOpticiPentruSoare() {
+    int senzoriOptimizati = 0;
+    for (Senzor* s : listaSenzori) {
+        if (s == nullptr || !s->getEsteActiv()) {
+            continue;
+        }
+
+        if (auto* lum = dynamic_cast<SenzorIluminat*>(s)) {
+            if (lum->esteInSaturatie() && lum->getLimitaSaturatieLux() < 90000.0) {
+                lum->setMtreg(31);
+                ++senzoriOptimizati;
+            }
+        } else if (auto* uv = dynamic_cast<SenzorUV*>(s)) {
+            bool modificat = false;
+            if (uv->getModCanal() != SenzorUV::ModCanal::UVS) {
+                uv->setModCanal(SenzorUV::ModCanal::UVS);
+                modificat = true;
+            }
+            if (uv->getValoareCurenta() >= 8.0 && uv->getCastig() != SenzorUV::CastigUV::X3) {
+                uv->setCastig(SenzorUV::CastigUV::X3);
+                modificat = true;
+            } else if (uv->getValoareCurenta() < 3.0 && uv->getCastig() != SenzorUV::CastigUV::X18) {
+                uv->setCastig(SenzorUV::CastigUV::X18);
+                modificat = true;
+            }
+            if (modificat) {
+                ++senzoriOptimizati;
+            }
+        }
+    }
+    return senzoriOptimizati;
+}
+
+// Metoda downcast #2: agregarea unui scor de risc ambiental [0..100] specific tipului de senzor
+double UnitateCentrala::calculeazaScorRiscAmbiental() const {
+    double scor = 0.0;
+    for (const Senzor* s : listaSenzori) {
+        if (s == nullptr || !s->getEsteActiv()) {
+            continue;
+        }
+
+        if (const auto* aqi = dynamic_cast<const SenzorAQI*>(s)) {
+            if (aqi->esteCalibratBSEC()) {
+                scor += (aqi->getValoareCurenta() / 500.0) * 35.0;
+            }
+            if (aqi->esteScadereBruscaPresiune()) {
+                scor += 10.0;
+            }
+        } else if (const auto* uv = dynamic_cast<const SenzorUV*>(s)) {
+            scor += std::min(15.0, uv->getValoareCurenta() * 1.5);
+        } else if (const auto* lum = dynamic_cast<const SenzorIluminat*>(s)) {
+            if (lum->esteModNoapte()) {
+                scor += 10.0;
+            }
+        } else if (const auto* imuPtr = dynamic_cast<const SenzorIMU*>(s)) {
+            if (imuPtr->esteInStareCritica()) {
+                scor += 25.0;
+            }
+        } else if (const auto* micPtr = dynamic_cast<const SenzorPresiuneSonora*>(s)) {
+            if (micPtr->esteInStareCritica()) {
+                scor += 10.0;
+            }
+        }
+    }
+    return std::min(100.0, scor);
+}
+
+// Metoda downcast #3: recomandari specifice de calibrare si mentenanta
+std::vector<std::string> UnitateCentrala::genereazaRecomandariCalibrare() const {
+    std::vector<std::string> recomandari;
+    for (const Senzor* s : listaSenzori) {
+        if (s == nullptr || !s->getEsteActiv()) {
+            continue;
+        }
+
+        if (const auto* aqi = dynamic_cast<const SenzorAQI*>(s)) {
+            if (!aqi->esteCalibratBSEC()) {
+                recomandari.push_back(
+                    "BME680 (" + aqi->getNume() + "): acuratete BSEC " +
+                    std::to_string(static_cast<int>(aqi->getAcurateteIAQ())) +
+                    "/3 — asteptati stabilizarea algoritmului.");
+            }
+        } else if (const auto* lum = dynamic_cast<const SenzorIluminat*>(s)) {
+            if (lum->esteInSaturatie()) {
+                recomandari.push_back(
+                    "BH1750 (" + lum->getNume() + "): senzor saturat — coborati MTreg la 31.");
+            }
+        } else if (const auto* uv = dynamic_cast<const SenzorUV*>(s)) {
+            if (std::fabs(uv->getFactorFereastra() - 1.0) < 1e-6) {
+                recomandari.push_back(
+                    "LTR390 (" + uv->getNume() + "): wfac=1.0 — calibrati factorul de atenuare daca montati senzorul in spatele parbrizului.");
+            }
+        } else if (const auto* rtcPtr = dynamic_cast<const ModulRTC*>(s)) {
+            if (rtcPtr->getValoareCurenta() >= rtcPtr->getPragCritic() * 0.8) {
+                recomandari.push_back(
+                    "RTC (" + rtcPtr->getNume() + "): se apropie termenul de revizie (" +
+                    std::to_string(static_cast<int>(std::round(rtcPtr->getValoareCurenta()))) +
+                    "/" + std::to_string(static_cast<int>(std::round(rtcPtr->getPragCritic()))) + " zile).");
+            }
+        }
+    }
+    return recomandari;
+}
+
+std::size_t UnitateCentrala::numaraAlerteCelPutin(PrioritateAlerta pragMin) const {
+    return static_cast<std::size_t>(std::count_if(
+        alerteActive.cbegin(), alerteActive.cend(),
+        [pragMin](const Alerta& a) {
+            return static_cast<int>(a.prioritate) >= static_cast<int>(pragMin);
+        }));
+}
+
+std::vector<Senzor*> UnitateCentrala::getSenzoriCritici() const {
+    std::vector<Senzor*> critici;
+    std::copy_if(listaSenzori.cbegin(), listaSenzori.cend(),
+                 std::back_inserter(critici),
+                 [](const Senzor* s) {
+                     return s != nullptr && s->getEsteActiv() && s->esteInStareCritica();
+                 });
+    return critici;
 }
 
 std::string UnitateCentrala::genereazaPachetUART() const {
@@ -357,7 +514,9 @@ void UnitateCentrala::afiseazaPanouUI() const {
               << " | Senzori conectati: " << listaSenzori.size()
               << " | Alerte active: " << alerteActive.size()
               << " | TTS emise/suprimate: " << totalMesajeTTSEmise
-              << '/' << totalAlerteSuprimateCooldown << "\n";
+              << '/' << totalAlerteSuprimateCooldown
+              << " | Scor risc: " << std::fixed << std::setprecision(1)
+              << calculeazaScorRiscAmbiental() << "/100\n";
 
     if (senzorAQI != nullptr && weatherAPI.suntDateValideSiProaspete()) {
         std::cout << "  [UI] Altitudine calibrata (P0="
@@ -367,10 +526,16 @@ void UnitateCentrala::afiseazaPanouUI() const {
     }
 
     if (!alerteActive.empty()) {
-        std::cout << "  [UI] Prioritate maxima [" << prioritateToString(alerteActive[0].prioritate)
-                  << " - " << alerteActive[0].sursa << "]: " << alerteActive[0].mesaj << "\n";
+        std::cout << "  [UI] Prioritate maxima " << alerteActive[0] << "\n";
     } else {
         std::cout << "  [UI] Stare sistem: Normal.\n";
+    }
+}
+
+void UnitateCentrala::afiseazaStatisticiAlerte() const {
+    std::cout << "[Statistici TTS pe sursa] (" << statisticiAlertePeSursa.size() << " surse)\n";
+    for (const auto& [sursa, numar] : statisticiAlertePeSursa) {
+        std::cout << "  - " << sursa << ": " << numar << " emitere(i)\n";
     }
 }
 
@@ -403,4 +568,16 @@ int UnitateCentrala::getTotalAlerteSuprimateCooldown() const {
 }
 const std::vector<UnitateCentrala::Alerta>& UnitateCentrala::getAlerteActive() const {
     return alerteActive;
+}
+const BufferCircular<UnitateCentrala::Alerta>& UnitateCentrala::getIstoricAlerteTTS() const {
+    return istoricAlerteTTS;
+}
+const std::map<std::string, int>& UnitateCentrala::getStatisticiAlertePeSursa() const {
+    return statisticiAlertePeSursa;
+}
+
+std::ostream& operator<<(std::ostream& os, const UnitateCentrala::Alerta& alerta) {
+    os << '[' << UnitateCentrala::prioritateToString(alerta.prioritate)
+       << " - " << alerta.sursa << "] " << alerta.mesaj;
+    return os;
 }
