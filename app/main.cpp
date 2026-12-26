@@ -1,5 +1,7 @@
+#include <exception>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <vector>
 #include "SenzorTemperatura.h"
 #include "SenzorUmiditate.h"
@@ -13,6 +15,38 @@
 #include "MemorieSD.h"
 #include "WeatherAPI.h"
 #include "UnitateCentrala.h"
+#include "ExceptiiSistem.h"
+#include "BufferCircular.h"
+
+namespace {
+void verificaMeteoStrict(WeatherAPI& meteo, const std::string& payload) {
+    if (!meteo.parseazaRaspunsSimplificat(payload)) {
+        throw EroareValidareDate(meteo.getUltimaEroare(), "WeatherAPI", 110);
+    }
+}
+
+void verificaPachetUARTStrict(const std::string& pachet) {
+    if (!UnitateCentrala::valideazaChecksumUART(pachet)) {
+        throw EroareProtocolUART("Checksum XOR invalid pentru cadrul UART primit.", 301);
+    }
+}
+
+void verificaScriereSDStrict(MemorieSD& sd,
+                             const ModulRTC& rtc,
+                             const std::vector<Senzor*>& senzori) {
+    if (!sd.inregistreazaSnapshotCSV(rtc, senzori)) {
+        throw EroareStocareSD(sd.getUltimaEroare(), 201);
+    }
+}
+
+// Demonstreaza propagarea exceptiilor: nu prinde local, le lasa sa urce catre apelant
+void proceseazaTelemetrieStrict(WeatherAPI& meteo,
+                                const std::string& payloadMeteo,
+                                const std::string& pachetUART) {
+    verificaMeteoStrict(meteo, payloadMeteo);
+    verificaPachetUARTStrict(pachetUART);
+}
+} // namespace
 
 int main() {
     auto tempHabitaclu = std::make_unique<SenzorTemperatura>(1, "Temperatura Habitaclu", 35.0);
@@ -110,7 +144,6 @@ int main() {
               << senzorUV->getValoareCurenta() << " UVI | Risc: "
               << senzorUV->getNivelRiscUV() << "\n";
 
-    // Scenariul A: soare puternic (30000 lx), geam inchis (UV filtrat = 0.6 UVI), cabina incinsa (36 C)
     iluminat->actualizeazaValoare(30000.0);
     senzorUV->actualizeazaValoare(0.6);
     tempHabitaclu->actualizeazaValoare(36.0);
@@ -118,7 +151,6 @@ int main() {
               << senzorUV->calculeazaRaportUVPerKlux(*iluminat) << "\n";
     std::cout << "   " << senzorUV->analizeazaFuziuneSolara(*iluminat, *tempHabitaclu) << "\n";
 
-    // Scenariul B: aceeasi lumina (30000 lx), dar geam deschis (UV sare la 6.5 UVI)
     senzorUV->actualizeazaValoare(6.5);
     std::cout << "4. Raport UV/klx (geam deschis): "
               << senzorUV->calculeazaRaportUVPerKlux(*iluminat) << "\n";
@@ -129,13 +161,11 @@ int main() {
     std::cout << "1. Categorie initiala (72 IAQ -> Bun): " << senzorAQI->getCategorieIAQ()
               << " | Altitudine estimata: " << senzorAQI->calculeazaAltitudineEstimata() << " m\n";
 
-    // Scenariul A: IAQ mare (220), dar accuracy = 0 (stabilizare) -> NU declanseaza alarma falsa
     senzorAQI->actualizeazaDateComplete(220.0, 0, 1004.0, 45000.0, 950.0, 1.2);
     std::cout << "2. La IAQ 220 cu accuracy 0 -> critica (asteptat NU): "
               << (senzorAQI->esteInStareCritica() ? "DA" : "NU")
               << " | " << senzorAQI->genereazaMesajVocal() << "\n";
 
-    // Scenariul B: calibrat (accuracy 3) + scadere presiune (-2.0 hPa)
     senzorAQI->actualizeazaDateComplete(220.0, 3, 1002.0, 18000.0, 1450.0, 3.8);
     std::cout << "3. La IAQ 220 cu accuracy 3 -> critica (asteptat DA): "
               << (senzorAQI->esteInStareCritica() ? "DA" : "NU")
@@ -233,7 +263,6 @@ int main() {
     std::cout << "2. t=4s [" << UnitateCentrala::prioritateToString(alerta.prioritate)
               << " - " << alerta.sursa << "] TTS suprimat (asteptat NU): " << (emisTTS ? "DA" : "NU") << "\n";
 
-    // Aparitie urgenta HIGH (risc de polei) in interiorul ferestrei de cooldown -> preemptiune!
     unitate.getWeatherAPI().parseazaRaspunsSimplificat(
         "temp=1.0;hum=92;p0=1018.0;wind=10;uv=0.2;aqi=190;cond=CEATA");
     alerta = unitate.executaCiclu(6.0, emisTTS, true);
@@ -264,7 +293,61 @@ int main() {
 
     alerta = unitate.executaCiclu(20.0, emisTTS, false);
     std::cout << "8. Dupa oprire -> TTS (asteptat NU): " << (emisTTS ? "DA" : "NU")
-              << " | Mesaj: " << alerta.mesaj << "\n\n";
+              << " | Mesaj: " << alerta.mesaj << "\n";
+
+    std::cout << "\n=== TESTARE ETAPA 1: TEMPLATE BufferCircular<T> & EXCEPTII ===\n";
+
+    // Instantierea 1: BufferCircular<double> (media mobila pentru citiri de temperatura)
+    BufferCircular<double> istoricTemp(3);
+    istoricTemp += 20.0;
+    istoricTemp += 22.0;
+    istoricTemp += 24.0;
+    istoricTemp.adauga(26.0); // elimina 20.0 (capacitate 3)
+    std::cout << "1. BufferCircular<double>: " << istoricTemp
+              << " | Media (asteptat 24): " << istoricTemp.calculeazaMedia() << " C\n";
+
+    // Instantierea 2: BufferCircular<UnitateCentrala::Alerta> (ultimele alerte UI)
+    BufferCircular<UnitateCentrala::Alerta> istoricAlerte(2);
+    istoricAlerte.adauga({UnitateCentrala::PrioritateAlerta::LOW, "Iluminat", "Mod noapte activat."});
+    istoricAlerte.adauga({UnitateCentrala::PrioritateAlerta::MEDIUM, "Microclimat", "Risc condens."});
+    istoricAlerte.adauga({UnitateCentrala::PrioritateAlerta::HIGH, "WeatherAPI", "Risc polei."});
+    std::cout << "2. BufferCircular<Alerta> dim (asteptat 2): " << istoricAlerte.getDimensiune()
+              << " | Veche: [" << istoricAlerte.getCelMaiVechi().sursa << "]"
+              << " | Ultima: [" << istoricAlerte.getUltimul().sursa << "]\n";
+
+    // Propagare + upcasting in blocurile catch
+    EroareSistemAuto::reseteazaContorExceptii();
+
+    try {
+        proceseazaTelemetrieStrict(meteo, "temp=999;hum=abc", pachetUART);
+    } catch (const EroareSistemAuto& ex) { // upcasting: EroareValidareDate -> EroareSistemAuto
+        std::cout << "3. Prinsa ca baza (upcast): " << ex.what() << "\n";
+    }
+
+    try {
+        proceseazaTelemetrieStrict(meteo,
+                                   "temp=12.0;hum=60;p0=1013.2;wind=5;uv=1;aqi=30;cond=SENIN",
+                                   pachetCorupt);
+    } catch (const EroareSistemAuto& ex) { // upcasting: EroareProtocolUART -> EroareSistemAuto
+        std::cout << "4. Prinsa ca baza (upcast): " << ex.what() << "\n";
+    }
+
+    try {
+        verificaScriereSDStrict(cardSD, *rtc, senzori);
+    } catch (const EroareStocareSD& ex) {
+        std::cout << "5. Prinsa specific SD: " << ex.what() << "\n";
+    } catch (const EroareSistemAuto& ex) {
+        std::cout << "5. Prinsa ca baza: " << ex.what() << "\n";
+    }
+
+    try {
+        std::cout << istoricTemp[99] << "\n";
+    } catch (const std::exception& ex) { // upcasting pana la std::exception
+        std::cout << "6. Prinsa ca std::exception: " << ex.what() << "\n";
+    }
+
+    std::cout << "7. Total exceptii contorizate static (asteptat 4): "
+              << EroareSistemAuto::getNumarTotalExceptii() << "\n\n";
 
     return 0;
 }

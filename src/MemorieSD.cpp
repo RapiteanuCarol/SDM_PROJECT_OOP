@@ -4,9 +4,10 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 
 namespace {
-const std::string ANTET_CSV = "timestamp,id,nume,valoare,unitate,prag_critic,critic";
+constexpr std::string_view ANTET_CSV = "timestamp,id,nume,valoare,unitate,prag_critic,critic";
 
 std::uint64_t dimensiuneFisierExistent(const std::string& cale) {
     std::ifstream in(cale.c_str(), std::ios::ate | std::ios::binary);
