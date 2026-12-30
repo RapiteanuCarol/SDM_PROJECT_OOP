@@ -7,6 +7,8 @@
 #undef NDEBUG
 #include <cassert>
 #include <cmath>
+#include <exception>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <sstream>
@@ -398,7 +400,8 @@ void testeazaUnitateCentrala() {
     const UnitateCentrala& ucConst = uc;
     assert(!ucConst.getMemorieSD().getNumeFisierCurent().empty());
     assert(!ucConst.getWeatherAPI().getOras().empty());
-    assert(uc.getMemorieSD().getEsteMontat());
+    const MemorieSD& sdUnitate = uc.getMemorieSD();
+    assert(sdUnitate.getEsteMontat());
 
     bool okMeteo = uc.getWeatherAPI().actualizeazaDateMeteo(
         1.0, 90.0, 1015.0, 10.0, 1.0, 20.0, WeatherAPI::StareMeteo::PLOAIE, 0);
@@ -441,7 +444,8 @@ void testeazaUnitateCentrala() {
     uc.eliminaObservator(&obs);
     assert(uc.getNumarObservatori() == 0u);
 
-    assert(uc.optimizeazaSenzoriOpticiPentruSoare() >= 0);
+    const int nrOptimizati = uc.optimizeazaSenzoriOpticiPentruSoare();
+    assert(nrOptimizati >= 0);
     const double scorRisc = uc.calculeazaScorRiscAmbiental();
     assert(scorRisc >= 0.0 && scorRisc <= 100.0);
     const auto recomandari = uc.genereazaRecomandariCalibrare();
@@ -506,12 +510,20 @@ int main() {
     }
     assert(threw && "the constructor must not hand out a broken object either");
 
-    testeazaSenzori();
-    testeazaMemorieSD();
-    testeazaWeatherAPI();
-    testeazaBufferSiExceptii();
-    testeazaDesignPatterns();
-    testeazaUnitateCentrala();
+    try {
+        testeazaSenzori();
+        testeazaMemorieSD();
+        testeazaWeatherAPI();
+        testeazaBufferSiExceptii();
+        testeazaDesignPatterns();
+        testeazaUnitateCentrala();
+    } catch (const std::exception& ex) {
+        std::cerr << "Exceptie neasteptata in teste: " << ex.what() << '\n';
+        return 1;
+    } catch (...) {
+        std::cerr << "Exceptie necunoscuta in teste.\n";
+        return 1;
+    }
 
     return 0;
 }
