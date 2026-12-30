@@ -38,11 +38,11 @@ private:
     static std::string escapeCSV(const std::string& text);
 
 public:
-    MemorieSD(const std::string& prefixFisier_ = "LOG",
-              std::size_t capacitateBuffer_ = CAPACITATE_BUFFER_DEFAULT,
-              std::uint64_t maxBytesFisier_ = MAX_BYTES_FISIER_DEFAULT,
-              std::uint64_t capacitateTotalaBytes_ = CAPACITATE_MAX_FAT32_BYTES,
-              bool scriePeDisc_ = true);
+    explicit MemorieSD(const std::string& prefixFisier_ = "LOG",
+                       std::size_t capacitateBuffer_ = CAPACITATE_BUFFER_DEFAULT,
+                       std::uint64_t maxBytesFisier_ = MAX_BYTES_FISIER_DEFAULT,
+                       std::uint64_t capacitateTotalaBytes_ = CAPACITATE_MAX_FAT32_BYTES,
+                       bool scriePeDisc_ = true);
     MemorieSD(const MemorieSD& other);
     MemorieSD& operator=(const MemorieSD& other);
     ~MemorieSD();
@@ -63,7 +63,7 @@ public:
 
     void afiseazaStare() const;
 
-    std::string getNumeFisierCurent() const;
+    const std::string& getNumeFisierCurent() const;
     int getIndexFisier() const;
     std::size_t getDimensiuneBuffer() const;
     std::uint64_t getSpatiuOcupatBytes() const;
@@ -71,7 +71,7 @@ public:
     int getLiniiFisierCurent() const;
     std::uint64_t getTotalLiniiScrise() const;
     bool getEsteMontat() const;
-    std::string getUltimaEroare() const;
+    const std::string& getUltimaEroare() const;
 };
 
 #endif

@@ -24,8 +24,8 @@ public:
     bool esteInStareCritica() const override;
     std::string genereazaMesajVocal() const override;
 
-    std::string getDataCurenta() const;
-    std::string getOraCurenta() const;
+    const std::string& getDataCurenta() const;
+    const std::string& getOraCurenta() const;
     std::string genereazaTimestamp() const;
     double getVibratieReferintaInitiala() const;
 

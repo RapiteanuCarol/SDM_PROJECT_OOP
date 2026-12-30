@@ -607,7 +607,7 @@ void UnitateCentrala::setCooldownTTSSec(double secunde) {
     }
 }
 
-std::string UnitateCentrala::getUltimulMesajTTS() const { return ultimulMesajTTS; }
+const std::string& UnitateCentrala::getUltimulMesajTTS() const { return ultimulMesajTTS; }
 UnitateCentrala::PrioritateAlerta UnitateCentrala::getUltimaPrioritateEmisa() const {
     return ultimaPrioritateEmisa;
 }

@@ -429,7 +429,7 @@ void WeatherAPI::afiseazaStare() const {
     }
 }
 
-std::string WeatherAPI::getOras() const { return oras; }
+const std::string& WeatherAPI::getOras() const { return oras; }
 double WeatherAPI::getLatitudine() const { return latitudine; }
 double WeatherAPI::getLongitudine() const { return longitudine; }
 double WeatherAPI::getTempExterioaraC() const { return tempExterioaraC; }
@@ -443,7 +443,7 @@ std::string WeatherAPI::getDescriereStareMeteo() const { return stareMeteoToStri
 int WeatherAPI::getVechimeDateSecunde() const { return vechimeDateSecunde; }
 bool WeatherAPI::getEsteOnline() const { return esteOnline; }
 bool WeatherAPI::getAreDateValide() const { return areDateValide; }
-std::string WeatherAPI::getUltimaEroare() const { return ultimaEroare; }
+const std::string& WeatherAPI::getUltimaEroare() const { return ultimaEroare; }
 
 // Compara continutul meteo (locatie + date masurate), ignorand vechimea cache-ului
 bool operator==(const WeatherAPI& lhs, const WeatherAPI& rhs) {

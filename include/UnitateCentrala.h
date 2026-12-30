@@ -134,7 +134,7 @@ public:
     bool getSistemActiv() const;
     double getCooldownTTSSec() const;
     void setCooldownTTSSec(double secunde);
-    std::string getUltimulMesajTTS() const;
+    const std::string& getUltimulMesajTTS() const;
     PrioritateAlerta getUltimaPrioritateEmisa() const;
     int getTotalMesajeTTSEmise() const;
     int getTotalAlerteSuprimateCooldown() const;

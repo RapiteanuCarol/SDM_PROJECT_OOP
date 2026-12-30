@@ -50,8 +50,8 @@ Senzor::~Senzor() {
 }
 
 int Senzor::getId() const { return id; }
-std::string Senzor::getNume() const { return nume; }
-std::string Senzor::getUnitateMasura() const { return unitateMasura; }
+const std::string& Senzor::getNume() const { return nume; }
+const std::string& Senzor::getUnitateMasura() const { return unitateMasura; }
 double Senzor::getValoareCurenta() const { return valoareCurenta; }
 double Senzor::getPragCritic() const { return pragCritic; }
 int Senzor::getTimpRaspunsMs() const { return timpRaspunsMs; }

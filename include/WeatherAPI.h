@@ -97,7 +97,7 @@ public:
 
     void afiseazaStare() const;
 
-    std::string getOras() const;
+    const std::string& getOras() const;
     double getLatitudine() const;
     double getLongitudine() const;
     double getTempExterioaraC() const;
@@ -111,7 +111,7 @@ public:
     int getVechimeDateSecunde() const;
     bool getEsteOnline() const;
     bool getAreDateValide() const;
-    std::string getUltimaEroare() const;
+    const std::string& getUltimaEroare() const;
 };
 
 // Operatori non-membri (nu necesita friend)

@@ -56,11 +56,11 @@ std::string ModulRTC::genereazaMesajVocal() const {
            " zile de la ultima revizie! Programeaza o verificare tehnica periodica.";
 }
 
-std::string ModulRTC::getDataCurenta() const {
+const std::string& ModulRTC::getDataCurenta() const {
     return dataCurenta;
 }
 
-std::string ModulRTC::getOraCurenta() const {
+const std::string& ModulRTC::getOraCurenta() const {
     return oraCurenta;
 }
 

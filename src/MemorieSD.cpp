@@ -300,7 +300,7 @@ void MemorieSD::afiseazaStare() const {
     }
 }
 
-std::string MemorieSD::getNumeFisierCurent() const { return numeFisierCurent; }
+const std::string& MemorieSD::getNumeFisierCurent() const { return numeFisierCurent; }
 int MemorieSD::getIndexFisier() const { return indexFisier; }
 std::size_t MemorieSD::getDimensiuneBuffer() const { return bufferLinii.size(); }
 std::uint64_t MemorieSD::getSpatiuOcupatBytes() const { return spatiuOcupatBytes; }
@@ -308,4 +308,4 @@ std::uint64_t MemorieSD::getBytesFisierCurent() const { return bytesFisierCurent
 int MemorieSD::getLiniiFisierCurent() const { return liniiFisierCurent; }
 std::uint64_t MemorieSD::getTotalLiniiScrise() const { return totalLiniiScrise; }
 bool MemorieSD::getEsteMontat() const { return esteMontat; }
-std::string MemorieSD::getUltimaEroare() const { return ultimaEroare; }
+const std::string& MemorieSD::getUltimaEroare() const { return ultimaEroare; }

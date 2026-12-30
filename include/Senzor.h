@@ -22,8 +22,8 @@ public:
     virtual ~Senzor();
 
     int getId() const;
-    std::string getNume() const;
-    std::string getUnitateMasura() const;
+    const std::string& getNume() const;
+    const std::string& getUnitateMasura() const;
     double getValoareCurenta() const;
     double getPragCritic() const;
     int getTimpRaspunsMs() const;

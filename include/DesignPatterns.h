@@ -16,7 +16,7 @@ enum class PrioritateAlerta {
 };
 
 struct Alerta {
-    PrioritateAlerta prioritate;
+    PrioritateAlerta prioritate = PrioritateAlerta::INFO;
     std::string sursa;
     std::string mesaj;
 };
