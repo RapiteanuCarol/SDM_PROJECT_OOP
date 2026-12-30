@@ -1,202 +1,252 @@
-# Nu primesc notă pentru că nu am pus titlu și descriere
+# SDM Auto Assistant
 
-### Folosiți template-ul corespunzător grupei voastre!
+**Autor:** [Nume Prenume]
 
-| Laborant  | Link template                                |
-|-----------|----------------------------------------------|
-| Dragoș B  | https://github.com/Ionnier/oop-template      |
-| Tiberiu M | https://github.com/MaximTiberiu/oop-template |
-| Marius MC | https://github.com/mcmarius/oop-template     |
+**SDM Auto Assistant** este un prototip software în C++ (configurat cu CMake) care simulează logica unui asistent auto modular destinat unei arhitecturi embedded **ESP32 + Raspberry Pi** conectate prin **UART Bridge**.
 
-### Important!
+Sistemul colectează telemetrie de la **9 senzori** și date meteo externe (`WeatherAPI`), aplică **fuziuni de date** între subsisteme pentru a reduce alarmele false, prioritizează alertele pe baza profilului activ (*Siguranță* / *Confort*), limitează mesajele vocale printr-un mecanism anti-spam TTS (*cooldown* + preempțiune `HIGH`), salvează snapshot-uri CSV compatibile FAT32 (`MemorieSD`) și generează cadre UART protejate cu checksum XOR.
 
-Aveți voie cu agenți care generează cod doar dacă păstrați AGENTS.md și de `.internal/` *pe toată durata semestrului*.
-Știm că se poate trișa foarte ușor. Ideea nu este să învățați să trișați mai bine, ci să înțelegeți ce faceți.
-Codul generat pus "ca să fie"/pe care nu îl înțelegeți nu se punctează.
+---
 
-Codul din proiect trebuie să poată fi ușor de înțeles și de modificat de către altcineva. Pentru detalii, veniți la ore.
+## Arhitectură și diagramă UML
 
-O cerință nu se consideră îndeplinită dacă este realizată doar prin cod generat.
+```mermaid
+classDiagram
+    class Senzor {
+        <<abstract>>
+        +afiseazaStare()
+        +esteInStareCritica() bool
+        +getValoareCurenta() double
+    }
 
-- **Fără cod de umplutură/fără sens!**
-- **Fără copy-paste!**
-- **Fără variabile globale!**
-- **Fără atribute publice!**
-- **Fără date în cod!** Datele vor fi citite din fișier, rețea sau bază de date, aveți exemple destule.
-- **Obligatoriu** fișiere cu date mai multe din care să citiți, obligatoriu cu biblioteci externe: fișiere (local sau server) sau baze de date
-- obligatoriu (TBD) să integrați cel puțin două biblioteci externe pe lângă cele pentru stocare
+    Senzor <|-- SenzorTemperatura
+    Senzor <|-- SenzorUmiditate
+    Senzor <|-- SenzorIMU
+    Senzor <|-- SenzorPresiuneSonora
+    Senzor <|-- ModulGPS
+    Senzor <|-- ModulRTC
+    Senzor <|-- SenzorIluminat
+    Senzor <|-- SenzorUV
+    Senzor <|-- SenzorAQI
 
-**NOU!** Livrabile pentru toate temele:
-- aplicație
-- bibliotecă
-- interfața publică pentru bibliotecă
+    class MemorieSD {
+        +inregistreazaSnapshotCSV(rtc, senzori) bool
+        +flushBuffer() bool
+        +pregatesteSafeShutdown() bool
+        +genereazaNumeFisier(prefix, index)$ string
+    }
 
-### Tema 0
+    class WeatherAPI {
+        +parseazaRaspunsSimplificat(payload) bool
+        +suntDateValideSiProaspete() bool
+        +esteRiscPolei() bool
+        +recomandaVentilatie(senzorAQI) string
+        +valideazaUVCuExterior(senzorUV) string
+    }
 
-- [ ] Nume proiect (poate fi schimbat ulterior)
-- [ ] Scurtă descriere a temei alese, ce v-ați propus să implementați
+    class UnitateCentrala {
+        +conecteazaSenzori()
+        +evalueazaAlerte() vector
+        +executaCiclu(timpSec, aEmisTTS, salveazaPeSD) Alerta
+        +optimizeazaSenzoriOpticiPentruSoare() int
+        +calculeazaScorRiscAmbiental() double
+        +genereazaRecomandariCalibrare() vector
+        +genereazaPachetUART() string
+        +valideazaChecksumUART(pachet)$ bool
+        +opresteInSiguranta() bool
+    }
 
-## Tema 1
+    class BufferCircular~T~ {
+        +adauga(element)
+        +getUltimul() T
+        +getCelMaiVechi() T
+        +calculeazaMedia() double
+    }
 
-#### Cerințe
-- [ ] definirea a minim **3-4 clase** folosind compunere cu clasele definite de voi; moștenirile nu se iau în considerare aici
-- [ ] constructori de inițializare cu parametri pentru fiecare clasă
-- [ ] pentru o aceeași (singură) clasă: constructor de copiere, `operator=` de copiere, destructor
-<!-- - [ ] pentru o altă clasă: constructor de mutare, `operator=` de mutare, destructor -->
-<!-- - [ ] pentru o altă clasă: toate cele 5 funcții membru speciale -->
-- [ ] `operator<<` pentru **toate** clasele pentru afișare (`std::ostream`) folosind compunere de apeluri cu `operator<<`
-- [ ] cât mai multe `const` (unde este cazul) și funcții `private`
-- [ ] implementarea a minim 3 funcții membru publice pentru funcționalități netriviale specifice temei alese, dintre care cel puțin 1-2 funcții mai complexe
-  - nu doar citiri/afișări sau adăugat/șters elemente într-un/dintr-un vector
-- [ ] scenariu de utilizare **cu sens** a claselor definite:
-  - crearea de obiecte și apelarea tuturor funcțiilor membru publice în main
-  - vor fi adăugate în fișierul `tastatura.txt` DOAR exemple de date de intrare de la tastatură (dacă există) pentru a acoperi cât mai multe cazuri; dacă aveți nevoie de date din fișiere, creați alte fișiere separat
-- [ ] minim 52-60% din codul propriu să fie C++, adică să aveți mai mult cod decât ce e inclus în template; testele nu se pun, nu vă luați după procentajul din interfața web; detalii la ore
-- [x] `.gitattributes` configurat corect (nu trebuie făcute modificări aici)
-- [ ] tag de `git`: de exemplu `v0.1`
-- [ ] serviciu de integrare continuă (CI) cu **toate bifele**; exemplu: GitHub Actions
-- [ ] code review #1 2 proiecte
+    class IObservatorAlerta {
+        <<interface>>
+        +laAlertaEmisa(alerta, timpSec)
+    }
+    IObservatorAlerta <|.. ObservatorConsolaTTS
+    IObservatorAlerta <|.. ObservatorStatistici
 
-## Tema 2
+    class IStrategiePrioritizare {
+        <<abstract>>
+        +getNume() string
+        +calculeazaScorPrioritate(alerta) int
+        +cloneaza() unique_ptr
+        +sorteaza(alerte)
+    }
+    IStrategiePrioritizare <|-- StrategieSiguranta
+    IStrategiePrioritizare <|-- StrategieConfort
 
-#### Cerințe
-- [ ] separarea codului din clase în `.h` (sau `.hpp`) și `.cpp`
-- [ ] moșteniri:
-  - minim o clasă de bază și **3 clase derivate** din aceeași ierarhie; cele 3 derivate moștenesc aceeași clasă de bază
-  - ierarhia trebuie să fie cu bază proprie, nu derivată dintr-o clasă predefinită
-  - [ ] funcții virtuale (pure) apelate prin pointeri de bază din clasa care conține atributul de tip pointer de bază
-    - minim o funcție virtuală va fi **specifică temei** (i.e. nu simple citiri/afișări sau preluate din biblioteci i.e. draw/update/render)
-    - constructori virtuali (clone): sunt necesari, dar nu se consideră funcții specifice temei
-    - afișare virtuală, interfață non-virtuală
-  - [ ] apelarea constructorului din clasa de bază din constructori din derivate
-  - [ ] clasă cu atribut de tip pointer la o clasă de bază cu derivate; aici apelați funcțiile virtuale prin pointer de bază, eventual prin interfața non-virtuală din bază
-    - [ ] suprascris cc/op= pentru copieri/atribuiri corecte, copy and swap
-    - [ ] `dynamic_cast`/`std::dynamic_pointer_cast` pentru downcast cu sens
-    - [ ] smart pointers (recomandat, opțional)
-- [ ] excepții
-  - [ ] ierarhie proprie cu baza `std::exception` sau derivată din `std::exception`; minim **3** clase pentru erori specifice distincte
-    - clasele de excepții trebuie să trateze categorii de erori distincte (exemplu de erori echivalente: citire fișiere cu diverse extensii)
-  - [ ] utilizare cu sens: de exemplu, `throw` în constructor (sau funcție care întoarce un obiect), `try`/`catch` în `main`
-  - această ierarhie va fi complet independentă de ierarhia cu funcții virtuale
-- [ ] funcții și atribute `static`
-- [ ] STL
-- [ ] cât mai multe `const`
-- [ ] funcții *de nivel înalt*, de eliminat cât mai mulți getters/setters/funcții low-level
-- [ ] minim 75-78% din codul propriu să fie C++; testele nu se pun, nu vă luați după procentajul din interfața web
-- [ ] la sfârșit: commit separat cu adăugarea unei noi clase derivate fără a modifica restul codului, **pe lângă cele 3 derivate deja adăugate** din aceeași ierarhie
-  - noua derivată nu poate fi una existentă care a fost ștearsă și adăugată din nou
-  - noua derivată va fi integrată în codul existent (adică va fi folosită, nu adăugată doar ca să fie)
-- [ ] tag de `git` pe commit cu **toate bifele**: de exemplu `v0.2`
-- [ ] code review #2 2 proiecte
+    class std_exception["std::exception"]
+    class EroareSistemAuto {
+        +what() char*
+        +getModul() string
+        +getCodEroare() int
+        +getNumarTotalExceptii()$ size_t
+    }
+    std_exception <|-- EroareSistemAuto
+    EroareSistemAuto <|-- EroareValidareDate
+    EroareSistemAuto <|-- EroareStocareSD
+    EroareSistemAuto <|-- EroareProtocolUART
 
-## Tema 3
+    UnitateCentrala *-- MemorieSD : compozitie
+    UnitateCentrala *-- WeatherAPI : compozitie
+    UnitateCentrala *-- BufferCircular~T~ : istoric TTS
+    UnitateCentrala *-- IStrategiePrioritizare : strategie activa
+    UnitateCentrala o-- Senzor : agregare
+    UnitateCentrala o-- IObservatorAlerta : notifica
+    MemorieSD ..> ModulRTC : timestamp
+    MemorieSD ..> Senzor : snapshot CSV
+    WeatherAPI ..> SenzorAQI : calibrare P0
+    WeatherAPI ..> SenzorUV : validare UV
+```
 
-#### Cerințe
-- [ ] 2 șabloane de proiectare (design patterns)
-- [ ] o clasă șablon cu sens; minim **2 instanțieri**
-  - [ ] preferabil și o funcție șablon (template) cu sens; minim 2 instanțieri
-- [ ] minim 80-90% din codul propriu să fie C++; testele nu se pun, nu vă luați după procentajul din interfața web
-<!-- - [ ] o specializare pe funcție/clasă șablon -->
-- [ ] tag de `git` pe commit cu **toate bifele**: de exemplu `v0.3` sau `v1.0`
-- [ ] code review #3 2 proiecte
+---
+
+## Modulele sistemului
+
+| Modul / Clasă | Rol și model hardware simulat |
+|---|---|
+| `SenzorTemperatura` | Temperatură habitaclu și variație între citiri (`SHT31`) |
+| `SenzorUmiditate` | Umiditate relativă, punct de rouă și risc de condens (`SHT31`) |
+| `SenzorIMU` | Accelerații, vibrații și șocuri mecanice (unitate inerțială) |
+| `SenzorPresiuneSonora` | Nivel acustic (dB) și analiză spectrală FFT (microfon) |
+| `ModulGPS` | Viteză, coordonate și detectare frânare bruscă (UART) |
+| `ModulRTC` | Timestamp și urmărirea uzurii în timp (ceas de timp real) |
+| `SenzorIluminat` | Iluminare bord, histerezis zi/noapte, saturație și `MTreg` (`GY-302 / BH1750`) |
+| `SenzorUV` | Indice UV, conversie raw în UVI, câștig/rezoluție și filtrare geam (`DFRobot LTR390 / SEN0540`) |
+| `SenzorAQI` | Indice IAQ, acuratețe BSEC, presiune atmosferică și `eCO2` estimat (`Pimoroni BME680`) |
+| `WeatherAPI` | Date meteo externe, validare cache, risc de polei și presiune de referință `P0` |
+| `MemorieSD` | Logger CSV în buffer cu rotație automată (`LOG_0001.CSV`, FAT32 8.3) și *safe shutdown* |
+| `UnitateCentrala` | Orchestrează evaluarea alertelor, profilul de prioritizare, cooldown-ul TTS, logarea SD și cadrul UART |
+
+---
+
+## Fuziuni de date și logică principală
+
+- **Microclimat (`SHT31`):** combină temperatura și umiditatea pentru a calcula punctul de rouă și a semnala riscul de aburire a geamurilor.
+- **Fuziune solară (`LTR390 + BH1750 + SHT31`):** calculează raportul `UV / klx` pentru a deosebi radiația solară directă (geam deschis) de efectul de seră (geam închis + temperatură mare).
+- **Fuziune dinamică (`GPS + IMU`):** deosebește frânarea bruscă reală (șoc + scădere de viteză) de o groapă sau denivelare (șoc fără scădere de viteză) și semnalează vibrații anormale la viteză de croazieră.
+- **Mentenanță temporală (`RTC + IMU`):** corelează creșterea vibrațiilor de bază cu trecerea timpului.
+- **Calitate aer și meteo (`BME680 + WeatherAPI`):** decide între aerisire (aer exterior curat) și recirculare (aer exterior poluat / precipitații), validează citirea UV internă și calibrează altitudinea barometrică cu `P0`.
+- **Control TTS și UART Bridge:** suprimă alertele repetate în intervalul de *cooldown*, permite preempțiunea alertelor `HIGH` și împachetează citirile în format `$TS=...;S1=...*XX` cu validare XOR.
+
+---
+
+## Structura proiectului
+
+```text
+.
+├── app/
+│   └── main.cpp             # Meniul interactiv CLI și suita completă de verificare
+├── cmake/                   # Configurare compilator și flag-uri CMake
+├── include/                 # Fișiere header (.h) pentru senzori și subsisteme
+├── scripts/                 # Scripturi auxiliare (cmake.sh, run_valgrind.sh)
+├── src/                     # Implementările (.cpp)
+├── tests/                   # Testele automate CTest
+├── assets/                  # Resurse copiate la build
+├── tastatura.txt            # Secvență de intrări pentru rulare automată (smoke test)
+└── CMakeLists.txt
+```
+
+---
+
+## Meniul interactiv
+
+La rularea executabilului sunt disponibile opțiunile:
+
+- `1` — Rulează suita completă de teste automate
+- `2` — Afișează panoul UI și starea celor 9 senzori
+- `3` — Actualizează `WeatherAPI` din payload introdus de utilizator
+- `4` — Execută un ciclu de monitorizare (`+TTS`, `+Observer`, `+SD`)
+- `5` — Schimbă strategia de prioritizare (`Siguranta` / `Confort`)
+- `6` — Optimizează senzorii optici și afișează recomandările de calibrare
+- `7` — Afișează istoricul TTS (`BufferCircular`) și statisticile
+- `8` — Generează și validează pachetul UART Bridge (inclusiv test de cadru corupt)
+- `9` — Simulează scenarii (`polei`, `franare`, `efect de sera`, `noapte`, `poluare`, `reset`)
+- `0` — Oprire sigură (*flush* + demontare SD) și ieșire
+
+---
 
 ## Instrucțiuni de compilare
 
 Proiectul este configurat cu CMake.
 
-Instrucțiuni pentru terminal:
-
-1. Pasul de configurare
+1. Pasul de configurare:
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 # sau ./scripts/cmake.sh configure
 ```
 
-Sau pe Windows cu GCC folosind Git Bash:
+Pe Windows cu GCC (Ninja):
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -G Ninja
 # sau ./scripts/cmake.sh configure -g Ninja
 ```
 
-Pentru a configura cu ASan, avem opțiunea `-DUSE_ASAN=ON` (nu merge pe Windows cu GCC):
+Pentru a configura cu ASan (nu merge pe Windows cu GCC):
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DUSE_ASAN=ON
 # sau ./scripts/cmake.sh configure -e "-DUSE_ASAN=ON"
 ```
 
-
-La acest pas putem cere să generăm fișiere de proiect pentru diverse medii de lucru.
-
-
-2. Pasul de compilare
+2. Pasul de compilare:
 ```sh
 cmake --build build --config Debug --parallel 6
 # sau ./scripts/cmake.sh build
 ```
 
-Cu opțiunea `parallel` specificăm numărul de fișiere compilate în paralel.
-
-3. Pasul de testare
+3. Pasul de testare:
 ```sh
 ctest --test-dir build -C Debug --output-on-failure
 # sau ./scripts/cmake.sh test
 ```
 
-Testele sunt **condiție, nu punctaj**: CI verde include și testele. Nu se punctează nici numărul
-lor, nici acoperirea (coverage). Testați logica de domeniu din `src/`, prin interfața publică din
-`include/`, fără `std::cin` și fără căi absolute. Ce e greu de testat — UI complex, evenimente
-aleatoare, un server real — rămâne în `app/` și se verifică prin smoke tests și la demo.
-
-4. Pasul de instalare (opțional)
+4. Pasul de instalare (opțional):
 ```sh
 cmake --install build --config Debug --prefix install_dir
 # sau ./scripts/cmake.sh install
 ```
 
-Vezi și [`scripts/cmake.sh`](scripts/cmake.sh).
+Vezi și [`scripts/cmake.sh`](scripts/cmake.sh). Folderele `build/` și `install_dir/` sunt ignorate în `.gitignore`, la fel ca fișierele locale de log `LOG_*.CSV`.
 
-Observație: folderele `build/` și `install_dir/` sunt adăugate în fișierul `.gitignore` deoarece
-conțin fișiere generate și nu ne ajută să le versionăm.
+---
 
 ## Instrucțiuni pentru a rula executabilul
 
-Există mai multe variante:
-
-1. Din directorul de build (implicit `build`). Executabilul se află la locația `./build/oop_main` după ce a fost rulat pasul de compilare al proiectului (`./scripts/cmake.sh build` - pasul 2 de mai sus).
-
+1. Din directorul `build`:
 ```sh
 ./build/oop_main
 ```
 
-2. Din directorul `install_dir`. Executabilul se află la locația `./install_dir/bin/oop_main` după ce a fost rulat pasul de instalare (`./scripts/cmake.sh install` - pasul 4 de mai sus).
+Pe Windows (PowerShell / cmd), cu redirectare din `tastatura.txt`:
+```powershell
+chcp 65001
+cmd /c ".\build\oop_main.exe < tastatura.txt"
+```
 
+2. Din directorul `install_dir` (după instalare):
 ```sh
 ./install_dir/bin/oop_main
 ```
 
-3. Rularea programului folosind Valgrind se poate face executând script-ul `./scripts/run_valgrind.sh` din rădăcina proiectului. Pe Windows acest script se poate rula folosind WSL (Windows Subsystem for Linux). Valgrind se poate rula în modul interactiv folosind: `RUN_INTERACTIVE=true ./scripts/run_valgrind.sh`
-
-Implicit, nu se rulează interactiv, iar datele pentru `std::cin` sunt preluate din fișierul `tastatura.txt`.
-
+3. Cu Valgrind (Linux / WSL):
 ```sh
 RUN_INTERACTIVE=true ./scripts/run_valgrind.sh
-# sau
+# sau (cu intrare din tastatura.txt)
 ./scripts/run_valgrind.sh
 ```
 
-Valgrind rulează și testele.
-
-4. Pentru a rula executabilul folosind ASan, este nevoie ca la pasul de configurare (vezi mai sus) să fie activat acest sanitizer. Ar trebui să meargă pe macOS și Linux. Pentru Windows, ar merge doar cu MSVC (nerecomandat).
-
-Comanda este aceeași ca la pasul 1 sau 2. Nu merge combinat cu Valgrind.
-
+4. Cu ASan (Linux / macOS, configurat cu `-DUSE_ASAN=ON`):
 ```sh
 ./build/oop_main
 ./build/oop_test
-# sau
-./install_dir/bin/oop_main
-./install_dir/bin/oop_test
 ```
+
+---
 
 ## License
 
@@ -204,6 +254,10 @@ The project is licensed under [AGPLv3](LICENSE).
 
 The [template repository](https://github.com/mcmarius/oop-template) itself is licensed under [Unlicense](LICENSE.template).
 
+---
+
 ## Resurse
 
-- adăugați trimiteri **detaliate** către resursele externe care v-au ajutat sau pe care le-ați folosit
+- Template proiect: [mcmarius/oop-template](https://github.com/mcmarius/oop-template)
+- Specificații și formule de conversie pentru senzorii simulați: `SHT31` (temperatură / umiditate și punct de rouă), `BH1750 / GY-302` (`MTreg` și saturație lux), `DFRobot LTR390 / SEN0540` (conversie raw → UVI, `Gain` / rezoluție), `Pimoroni BME680` (scala IAQ / BSEC și formula barometrică de altitudine).
+- Format cadru serial cu checksum XOR (inspirat din convenția NMEA `$corp*XX`).
