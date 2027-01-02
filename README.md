@@ -1,6 +1,6 @@
 # SDM Auto Assistant
 
-**Autor:** [Nume Prenume]
+**Autor:** Rapiteanu Carol David
 
 **SDM Auto Assistant** este un prototip software în C++ (configurat cu CMake) care simulează logica unui asistent auto modular destinat unei arhitecturi embedded **ESP32 + Raspberry Pi** conectate prin **UART Bridge**.
 
